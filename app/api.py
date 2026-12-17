@@ -16,28 +16,18 @@ import webview
 
 from .audio_recorder import AudioRecorder
 from .config import (
-    DEFAULT_OUTPUT_DIR,
     DEFAULT_SETTINGS,
     DEFAULT_TRANSCRIPTS_DIR,
     FONTS_DIR,
     THEMES_DIR,
     build_export_content,
-    detect_blender_installations,
     ensure_directories,
     format_transcript_with_speakers,
     load_history,
-    load_projects,
     load_settings,
     sanitize_filename,
     save_history,
-    save_projects,
     save_settings,
-)
-from .render_engine import RenderQueueRunner, inspect_blend_file
-from .telegram_notifier import (
-    detect_telegram_chat_id,
-    format_duration_ru,
-    send_telegram_message,
 )
 from .transcriber import AVAILABLE_MODELS, WhisperEngine
 
@@ -112,25 +102,18 @@ class HotkeyManager:
             self._listener = None
 
 
-class MultiToolAPI:
+class TranscriberAPI:
     def __init__(self) -> None:
         ensure_directories()
         self._window: webview.Window | None = None
         self._settings_window: webview.Window | None = None
         self._web_url: str = ""
-        self._state_lock = threading.Lock()
         self._settings: dict[str, Any] = load_settings()
-
-        # RenderQueue state
-        self._projects: list[dict[str, Any]] = load_projects()
-        self._runner = RenderQueueRunner(self._on_runner_event)
-        self._inspecting = False
-
-        # VoiceTranscriber state
         self._history: list[dict[str, Any]] = load_history()
         self._recorder = AudioRecorder()
         self._engine = WhisperEngine()
         self._transcribing = False
+        self._state_lock = threading.Lock()
         self._live_stop = threading.Event()
         self._live_lock = threading.Lock()
         self._append_target_id: str | None = None
@@ -146,53 +129,15 @@ class MultiToolAPI:
     def set_web_url(self, url: str) -> None:
         self._web_url = url
 
-    def _emit(self, event_name: str, payload: dict[str, Any], target: str = "main") -> None:
-        windows: list[webview.Window] = []
-        if target in ("main", "all") and self._window is not None:
-            windows.append(self._window)
-        if target in ("settings", "all") and self._settings_window is not None:
-            windows.append(self._settings_window)
-        if not windows:
-            return
-        data = json.dumps(payload, ensure_ascii=False)
-        script = f"window.__onBackendEvent && window.__onBackendEvent({json.dumps(event_name)}, {data});"
-        for win in windows:
-            try:
-                win.evaluate_js(script)
-            except Exception:
-                pass
+    def get_current_settings(self) -> dict[str, Any]:
+        return dict(self._settings)
 
-    def _on_runner_event(self, event_name: str, payload: dict[str, Any]) -> None:
-        self._emit(event_name, payload, target="main")
-
-    def _on_global_hotkey(self) -> None:
-        status = self._recorder.get_status()
-        if status["recording"]:
-            self._emit("hotkey_stop", {})
-        elif not self._transcribing:
-            self._emit("hotkey_start", {})
-
-    @staticmethod
-    def _dialog_type(kind: str) -> Any:
-        file_dialog = getattr(webview, "FileDialog", None)
-        if file_dialog is not None and hasattr(file_dialog, kind):
-            return getattr(file_dialog, kind)
-        return getattr(webview, f"{kind}_DIALOG")
-
-    def _dialog_owner(self) -> webview.Window | None:
-        return self._settings_window or self._window
-
-    # ------------------------------------------------------------------
-    # Detached Native Settings Window
-    # ------------------------------------------------------------------
-    def open_settings_window(self, initial_tab: str = "") -> dict[str, Any]:
-        tab = str(initial_tab or "").strip()
+    def open_settings_window(self) -> dict[str, Any]:
+        """Open Settings as a real detached native Windows window."""
         if self._settings_window is not None:
             try:
                 self._settings_window.restore()
                 self._settings_window.show()
-                if tab:
-                    self._emit("settings_focus_tab", {"tab": tab}, target="settings")
                 return {"ok": True, "reused": True}
             except Exception:
                 self._settings_window = None
@@ -200,16 +145,15 @@ class MultiToolAPI:
         if not self._web_url:
             return {"ok": False, "error": "URL интерфейса не задан"}
 
-        settings_hash = f"#settings:{tab}" if tab else "#settings"
-        settings_url = f"{self._web_url}{settings_hash}"
-        settings_title = "Настройки - MultiTool"
+        settings_url = f"{self._web_url}#settings"
+        settings_title = "Настройки - Voice Transcriber"
         win = webview.create_window(
             title=settings_title,
             url=settings_url,
             js_api=self,
-            width=820,
-            height=660,
-            min_size=(660, 500),
+            width=760,
+            height=640,
+            min_size=(620, 480),
             background_color="#080c14",
             text_select=True,
         )
@@ -241,12 +185,6 @@ class MultiToolAPI:
         return {"ok": True}
 
     def shutdown(self) -> None:
-        # Stop RenderQueue
-        try:
-            self._runner.stop()
-        except Exception:
-            pass
-        # Stop VoiceTranscriber
         with self._live_lock:
             self._live_stop.set()
         self._hotkey.stop()
@@ -259,28 +197,58 @@ class MultiToolAPI:
                 pass
             self._settings_window = None
 
+    def _emit(self, event_name: str, payload: dict[str, Any], target: str = "main") -> None:
+        windows: list[webview.Window] = []
+        if target in ("main", "all") and self._window is not None:
+            windows.append(self._window)
+        if target in ("settings", "all") and self._settings_window is not None:
+            windows.append(self._settings_window)
+        if not windows:
+            return
+        data = json.dumps(payload, ensure_ascii=False)
+        script = f"window.__onBackendEvent && window.__onBackendEvent({json.dumps(event_name)}, {data});"
+        for win in windows:
+            try:
+                win.evaluate_js(script)
+            except Exception:
+                pass
+
+    def _on_global_hotkey(self) -> None:
+        # Toggle recording on global hotkey
+        status = self._recorder.get_status()
+        if status["recording"]:
+            self._emit("hotkey_stop", {})
+        elif not self._transcribing:
+            self._emit("hotkey_start", {})
+
     # ------------------------------------------------------------------
-    # Unified Initial State & Settings
+    # Initial State & Settings
     # ------------------------------------------------------------------
     def get_initial_state(self) -> dict[str, Any]:
         return {
-            "settings": dict(self._settings),
-            "projects": list(self._projects),
-            "history": list(self._history),
+            "settings": self._settings,
+            "history": self._history,
             "themes": self.get_themes(),
             "fonts": self.get_fonts(),
-            "blender_installations": detect_blender_installations(),
-            "render_status": self._runner.get_status(),
             "devices": self._recorder.list_input_devices(),
             "models": AVAILABLE_MODELS,
             "hardware": self._engine.detect_hardware(),
             "paths": {
                 "themes": str(THEMES_DIR),
                 "fonts": str(FONTS_DIR),
-                "output_base_dir": str(self._settings.get("output_base_dir", "")),
                 "save_dir": str(self._settings.get("save_dir", "")),
             },
         }
+
+    def list_devices(self) -> list[dict[str, Any]]:
+        return self._recorder.list_input_devices()
+
+    @staticmethod
+    def _dialog_type(kind: str) -> Any:
+        file_dialog = getattr(webview, "FileDialog", None)
+        if file_dialog is not None and hasattr(file_dialog, kind):
+            return getattr(file_dialog, kind)
+        return getattr(webview, f"{kind}_DIALOG")
 
     def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(patch, dict):
@@ -308,19 +276,8 @@ class MultiToolAPI:
                 "transcript_font": DEFAULT_SETTINGS["transcript_font"],
             }
             return self.update_settings(patch)
-
         with self._state_lock:
-            preserved_blender = self._settings.get("blender_path", "")
-            preserved_tool = self._settings.get("active_tool", "render")
-            fresh = dict(DEFAULT_SETTINGS)
-            fresh["active_tool"] = preserved_tool
-            if preserved_blender and Path(preserved_blender).is_file():
-                fresh["blender_path"] = preserved_blender
-            else:
-                installs = detect_blender_installations()
-                if installs:
-                    fresh["blender_path"] = installs[0]["path"]
-            self._settings = save_settings(fresh)
+            self._settings = save_settings(dict(DEFAULT_SETTINGS))
             snapshot = dict(self._settings)
         self._hotkey.configure(
             bool(snapshot.get("hotkey_enabled")),
@@ -329,36 +286,97 @@ class MultiToolAPI:
         self._emit("settings_updated", {"settings": snapshot}, target="all")
         return snapshot
 
+    def apply_replacements_to_open_text(self) -> dict[str, Any]:
+        self._emit("apply_replacements_now", {}, target="main")
+        return {"ok": True}
+
     def reset_window_size(self) -> dict[str, Any]:
         if self._window is None:
             return {"ok": False}
         try:
-            self._window.resize(1240, 820)
+            self._window.resize(1220, 800)
             return {"ok": True}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
-    def open_folder(self, target_or_key: str) -> dict[str, Any]:
+    @staticmethod
+    def _apply_word_replacements(text: str, rules: list[dict[str, Any]]) -> str:
+        if not text or not rules:
+            return text
+        out = text
+        for rule in rules:
+            find = str(rule.get("find") or "").strip()
+            repl = str(rule.get("replace") or "")
+            if not find:
+                continue
+            pattern = re.compile(re.escape(find), re.IGNORECASE)
+            out = pattern.sub(lambda _m, r=repl: r, out)
+        return out
+
+    @staticmethod
+    def _build_hotwords(settings: dict[str, Any]) -> str:
+        if not settings.get("replacements_enabled", True):
+            return ""
+        rules = settings.get("word_replacements") or []
+        terms: list[str] = []
+        seen: set[str] = set()
+        for rule in rules:
+            term = str(rule.get("replace") or "").strip()
+            key = term.lower()
+            if term and key not in seen:
+                seen.add(key)
+                terms.append(term)
+            if len(terms) >= 30:
+                break
+        return " ".join(terms)
+
+    def _dialog_owner(self) -> webview.Window | None:
+        return self._settings_window or self._window
+
+    def pick_save_dir(self) -> dict[str, Any]:
+        owner = self._dialog_owner()
+        if owner is None:
+            return {"ok": False}
+        dialog_type = self._dialog_type("FOLDER")
+        result = owner.create_file_dialog(
+            dialog_type,
+            directory=str(self._settings.get("save_dir") or DEFAULT_TRANSCRIPTS_DIR),
+        )
+        if not result:
+            return {"ok": False, "cancelled": True}
+        chosen = result[0] if isinstance(result, (list, tuple)) else str(result)
+        chosen_path = Path(chosen)
+        chosen_path.mkdir(parents=True, exist_ok=True)
+        is_default = chosen_path.resolve() == DEFAULT_TRANSCRIPTS_DIR.resolve()
+        with self._state_lock:
+            self._settings = save_settings(
+                {**self._settings, "save_dir": chosen, "save_dir_custom": not is_default}
+            )
+            snapshot = dict(self._settings)
+        self._emit("settings_updated", {"settings": snapshot}, target="all")
+        return {"ok": True, "save_dir": chosen, "settings": snapshot}
+
+    def reset_save_dir(self) -> dict[str, Any]:
+        DEFAULT_TRANSCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
+        default_str = str(DEFAULT_TRANSCRIPTS_DIR)
+        with self._state_lock:
+            self._settings = save_settings(
+                {**self._settings, "save_dir": default_str, "save_dir_custom": False}
+            )
+            snapshot = dict(self._settings)
+        self._emit("settings_updated", {"settings": snapshot}, target="all")
+        return {"ok": True, "save_dir": default_str, "settings": snapshot}
+
+    def open_folder(self, which: str) -> dict[str, Any]:
         ensure_directories()
-        if target_or_key == "themes":
+        if which == "themes":
             target = THEMES_DIR
-        elif target_or_key == "fonts":
+        elif which == "fonts":
             target = FONTS_DIR
-        elif target_or_key == "output":
-            out_str = str(self._settings.get("output_base_dir") or "").strip()
-            target = Path(out_str) if out_str else DEFAULT_OUTPUT_DIR
-            target.mkdir(parents=True, exist_ok=True)
-        elif target_or_key in ("save_dir", "transcripts"):
-            save_str = str(self._settings.get("save_dir") or "").strip()
-            target = Path(save_str) if save_str else DEFAULT_TRANSCRIPTS_DIR
-            target.mkdir(parents=True, exist_ok=True)
         else:
-            target = Path(target_or_key)
-            if not target.exists():
-                try:
-                    target.mkdir(parents=True, exist_ok=True)
-                except Exception:
-                    return {"ok": False, "error": f"Папка не найдена: {target_or_key}"}
+            save_dir_str = str(self._settings.get("save_dir") or "").strip()
+            target = Path(save_dir_str) if save_dir_str else DEFAULT_TRANSCRIPTS_DIR
+            target.mkdir(parents=True, exist_ok=True)
         try:
             if os.name == "nt":
                 os.startfile(str(target))  # type: ignore[attr-defined]
@@ -367,7 +385,7 @@ class MultiToolAPI:
             return {"ok": False, "error": str(exc)}
 
     # ------------------------------------------------------------------
-    # Themes & Custom Fonts (DESKTOP_APP_SPEC.md)
+    # Themes & Custom Fonts
     # ------------------------------------------------------------------
     def get_themes(self) -> list[dict[str, Any]]:
         ensure_directories()
@@ -403,8 +421,9 @@ class MultiToolAPI:
         owner = self._dialog_owner()
         if owner is None:
             return {"ok": False}
+        dialog_type = self._dialog_type("OPEN")
         result = owner.create_file_dialog(
-            self._dialog_type("OPEN"),
+            dialog_type,
             allow_multiple=True,
             file_types=("CSS темы (*.css)",),
         )
@@ -455,10 +474,12 @@ class MultiToolAPI:
         owner = self._dialog_owner()
         if owner is None:
             return {"ok": False}
+        file_types = ("Шрифты (*.ttf;*.otf;*.woff2;*.woff)",)
+        dialog_type = self._dialog_type("OPEN")
         result = owner.create_file_dialog(
-            self._dialog_type("OPEN"),
+            dialog_type,
             allow_multiple=True,
-            file_types=("Шрифты (*.ttf;*.otf;*.woff2;*.woff)",),
+            file_types=file_types,
         )
         if not result:
             return {"ok": False, "cancelled": True}
@@ -501,410 +522,9 @@ class MultiToolAPI:
         self._emit("settings_updated", {"settings": snapshot}, target="all")
         return {"ok": True, "fonts": fonts, "settings": snapshot}
 
-    # ==================================================================
-    # TOOL 1: RENDER QUEUE (BLENDER)
-    # ==================================================================
-    def refresh_blender_installations(self) -> list[dict[str, str]]:
-        return detect_blender_installations()
-
-    def pick_blender_exe(self) -> dict[str, Any]:
-        owner = self._dialog_owner()
-        if owner is None:
-            return {"ok": False}
-        result = owner.create_file_dialog(
-            self._dialog_type("OPEN"),
-            allow_multiple=False,
-            file_types=("Blender (blender.exe)", "Все файлы (*.*)"),
-        )
-        if not result:
-            return {"ok": False, "cancelled": True}
-        chosen = result[0] if isinstance(result, (list, tuple)) else str(result)
-        snapshot = self.update_settings({"blender_path": chosen, "blender_path_custom": True})
-        return {"ok": True, "blender_path": chosen, "settings": snapshot}
-
-    def pick_output_base_dir(self) -> dict[str, Any]:
-        owner = self._dialog_owner()
-        if owner is None:
-            return {"ok": False}
-        result = owner.create_file_dialog(
-            self._dialog_type("FOLDER"),
-            directory=str(self._settings.get("output_base_dir") or DEFAULT_OUTPUT_DIR),
-        )
-        if not result:
-            return {"ok": False, "cancelled": True}
-        chosen = result[0] if isinstance(result, (list, tuple)) else str(result)
-        Path(chosen).mkdir(parents=True, exist_ok=True)
-        is_default = Path(chosen).resolve() == DEFAULT_OUTPUT_DIR.resolve()
-        snapshot = self.update_settings(
-            {"output_base_dir": chosen, "output_base_dir_custom": not is_default}
-        )
-        return {"ok": True, "output_base_dir": chosen, "settings": snapshot}
-
-    def reset_output_base_dir(self) -> dict[str, Any]:
-        DEFAULT_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        default_str = str(DEFAULT_OUTPUT_DIR)
-        snapshot = self.update_settings(
-            {"output_base_dir": default_str, "output_base_dir_custom": False}
-        )
-        return {"ok": True, "output_base_dir": default_str, "settings": snapshot}
-
-    def pick_scene_output_dir(self, current_dir: str = "") -> dict[str, Any]:
-        owner = self._window or self._settings_window
-        if owner is None:
-            return {"ok": False}
-        start_dir = (
-            current_dir
-            if current_dir and Path(current_dir).exists()
-            else str(self._settings.get("output_base_dir") or DEFAULT_OUTPUT_DIR)
-        )
-        result = owner.create_file_dialog(
-            self._dialog_type("FOLDER"),
-            directory=start_dir,
-        )
-        if not result:
-            return {"ok": False, "cancelled": True}
-        chosen = result[0] if isinstance(result, (list, tuple)) else str(result)
-        Path(chosen).mkdir(parents=True, exist_ok=True)
-        return {"ok": True, "path": chosen}
-
-    def pick_blend_file(self) -> dict[str, Any]:
-        owner = self._window or self._settings_window
-        if owner is None:
-            return {"ok": False}
-        result = owner.create_file_dialog(
-            self._dialog_type("OPEN"),
-            allow_multiple=False,
-            file_types=("Проекты Blender (*.blend)",),
-        )
-        if not result:
-            return {"ok": False, "cancelled": True}
-        chosen = result[0] if isinstance(result, (list, tuple)) else str(result)
-        return self.load_blend_project(chosen)
-
-    def load_blend_project(self, blend_path: str) -> dict[str, Any]:
-        path = Path(str(blend_path).strip())
-        if not path.is_file():
-            return {"ok": False, "error": f"Файл не найден: {blend_path}"}
-        if path.suffix.lower() != ".blend":
-            return {"ok": False, "error": "Выбери файл проекта с расширением .blend"}
-        if self._inspecting:
-            return {"ok": False, "error": "Уже загружается другой проект, подожди пару секунд"}
-
-        blender_path = str(self._settings.get("blender_path") or "").strip()
-        if not blender_path or not Path(blender_path).is_file():
-            return {
-                "ok": False,
-                "error": "Не указан путь к blender.exe. Открой Настройки -> Blender и папки и укажи путь.",
-            }
-
-        self._inspecting = True
-        resolved_blend = str(path.resolve())
-        self._emit("project_loading", {"blend_path": resolved_blend, "name": path.name})
-
-        def _worker() -> None:
-            try:
-                res = inspect_blend_file(blender_path, resolved_blend)
-                if not res.get("ok"):
-                    self._emit("project_load_error", {"error": res.get("error", "Ошибка чтения .blend")})
-                    return
-
-                base_out = Path(str(self._settings.get("output_base_dir") or DEFAULT_OUTPUT_DIR))
-                use_sub = bool(self._settings.get("auto_subfolder_per_scene", True))
-                proj_stem = sanitize_filename(path.stem)
-
-                saved_entry = next(
-                    (p for p in self._projects if p.get("path", "").lower() == resolved_blend.lower()),
-                    None,
-                )
-                saved_scenes_map: dict[str, dict[str, Any]] = {}
-                if saved_entry and isinstance(saved_entry.get("scenes"), list):
-                    for s in saved_entry["scenes"]:
-                        if isinstance(s, dict) and s.get("name"):
-                            saved_scenes_map[str(s["name"])] = s
-
-                merged_scenes: list[dict[str, Any]] = []
-                for sc in res.get("scenes") or []:
-                    sc_name = str(sc["name"])
-                    prev = saved_scenes_map.get(sc_name)
-                    if use_sub:
-                        default_dir = str(base_out / proj_stem / sanitize_filename(sc_name))
-                    else:
-                        default_dir = str(base_out / proj_stem)
-
-                    if prev and prev.get("output_dir"):
-                        out_dir = str(prev["output_dir"])
-                    else:
-                        out_dir = default_dir
-
-                    merged_scenes.append(
-                        {
-                            **sc,
-                            "enabled": bool(prev["enabled"]) if prev and "enabled" in prev else True,
-                            "output_dir": out_dir,
-                            "frame_start": sc["frame_start"],
-                            "frame_end": sc["frame_end"],
-                            "frame_step": sc["frame_step"],
-                        }
-                    )
-
-                if saved_entry and isinstance(saved_entry.get("scenes"), list):
-                    order = [str(s.get("name")) for s in saved_entry["scenes"] if isinstance(s, dict)]
-                    order_map = {n: i for i, n in enumerate(order)}
-                    merged_scenes.sort(key=lambda item: order_map.get(item["name"], 9999))
-
-                project_record = {
-                    "path": resolved_blend,
-                    "name": path.name,
-                    "blender_version": res.get("blender_version", ""),
-                    "active_scene": res.get("active_scene", ""),
-                    "scene_count": len(merged_scenes),
-                    "updated_at": datetime.now().strftime("%d.%m.%Y %H:%M"),
-                    "scenes": merged_scenes,
-                }
-
-                with self._state_lock:
-                    self._projects = [
-                        p for p in self._projects if p.get("path", "").lower() != resolved_blend.lower()
-                    ]
-                    self._projects.insert(0, project_record)
-                    self._projects = self._projects[:25]
-                    save_projects(self._projects)
-                    projects_snap = list(self._projects)
-
-                self._emit(
-                    "project_loaded",
-                    {"project": project_record, "projects": projects_snap},
-                )
-            finally:
-                self._inspecting = False
-
-        threading.Thread(target=_worker, daemon=True).start()
-        return {"ok": True, "loading": True}
-
-    def save_project_scenes(self, blend_path: str, scenes: list[dict[str, Any]]) -> dict[str, Any]:
-        if not blend_path or not isinstance(scenes, list):
-            return {"ok": False}
-        with self._state_lock:
-            for p in self._projects:
-                if p.get("path", "").lower() == blend_path.lower():
-                    p["scenes"] = scenes
-                    p["scene_count"] = len(scenes)
-                    break
-            save_projects(self._projects)
-        return {"ok": True}
-
-    def delete_recent_project(self, blend_path: str) -> dict[str, Any]:
-        with self._state_lock:
-            self._projects = [
-                p for p in self._projects if p.get("path", "").lower() != str(blend_path).lower()
-            ]
-            save_projects(self._projects)
-            snap = list(self._projects)
-        return {"ok": True, "projects": snap}
-
-    def apply_base_folder_to_scenes(self, blend_path: str, scenes: list[dict[str, Any]]) -> dict[str, Any]:
-        base_out = Path(str(self._settings.get("output_base_dir") or DEFAULT_OUTPUT_DIR))
-        use_sub = bool(self._settings.get("auto_subfolder_per_scene", True))
-        proj_stem = sanitize_filename(Path(blend_path).stem)
-        updated = []
-        for sc in scenes:
-            sc_copy = dict(sc)
-            if use_sub:
-                sc_copy["output_dir"] = str(base_out / proj_stem / sanitize_filename(str(sc.get("name", "scene"))))
-            else:
-                sc_copy["output_dir"] = str(base_out / proj_stem)
-            updated.append(sc_copy)
-        self.save_project_scenes(blend_path, updated)
-        return {"ok": True, "scenes": updated}
-
-    def start_render(
-        self,
-        blend_path: str,
-        scenes: list[dict[str, Any]],
-        render_overrides: dict[str, Any],
-    ) -> dict[str, Any]:
-        blender_path = str(self._settings.get("blender_path") or "").strip()
-        selected = [s for s in (scenes or []) if s.get("enabled")]
-        if not selected:
-            return {"ok": False, "error": "Отметь галочкой хотя бы одну сцену"}
-
-        self.save_project_scenes(blend_path, scenes)
-        if isinstance(render_overrides, dict):
-            self.update_settings(render_overrides)
-
-        settings_snap = dict(self._settings)
-
-        def _on_scene_done(info: dict[str, Any]) -> None:
-            if settings_snap.get("telegram_enabled") and settings_snap.get("telegram_notify_each_scene"):
-                token = str(settings_snap.get("telegram_bot_token") or "")
-                chat_id = str(settings_snap.get("telegram_chat_id") or "")
-                msg = (
-                    f"Сцена готова: {info['scene']}\n"
-                    f"Проект: {Path(blend_path).name}\n"
-                    f"Кадров: {info['frames']} | Время: {format_duration_ru(info['elapsed'])}\n"
-                    f"Папка: {info['output_dir']}"
-                )
-                send_telegram_message(token, chat_id, msg)
-
-        def _on_queue_done(summary: dict[str, Any]) -> None:
-            completed = summary.get("completed") or []
-            failed = summary.get("failed") or []
-            stopped = bool(summary.get("stopped"))
-            elapsed_str = format_duration_ru(float(summary.get("total_elapsed", 0)))
-
-            after = str(settings_snap.get("after_finish") or "sound")
-            if not stopped and completed:
-                if after == "sound" and os.name == "nt":
-                    try:
-                        import winsound
-
-                        winsound.MessageBeep(winsound.MB_ICONASTERISK)
-                    except Exception:
-                        pass
-                elif after == "open_folder":
-                    try:
-                        self.open_folder(completed[0]["output_dir"])
-                    except Exception:
-                        pass
-
-            if settings_snap.get("telegram_enabled"):
-                if failed and not settings_snap.get("telegram_notify_on_error", True) and not completed:
-                    return
-                token = str(settings_snap.get("telegram_bot_token") or "")
-                chat_id = str(settings_snap.get("telegram_chat_id") or "")
-                if stopped:
-                    header = "Рендер остановлен вручную"
-                elif failed and completed:
-                    header = "Рендер завершён с ошибками"
-                elif failed:
-                    header = "Ошибка рендера"
-                else:
-                    header = "Рендер полностью завершён"
-
-                lines = [
-                    f"{header}: {summary.get('blend_name', '')}",
-                    f"Готово сцен: {len(completed)} | Ошибок: {len(failed)}",
-                    f"Общее время: {elapsed_str}",
-                ]
-                if completed:
-                    lines.append("")
-                    lines.append("Отрендерено:")
-                    for item in completed[:10]:
-                        lines.append(
-                            f"- {item['scene']} ({item['frames']} к., {format_duration_ru(item['elapsed'])})"
-                        )
-                if failed:
-                    lines.append("")
-                    lines.append("Ошибки:")
-                    for item in failed[:5]:
-                        lines.append(f"- {item['scene']}: {item['error']}")
-                tg_res = send_telegram_message(token, chat_id, "\n".join(lines))
-                self._emit("telegram_result", tg_res, target="main")
-
-        return self._runner.start(
-            blender_path=blender_path,
-            blend_path=blend_path,
-            scenes=selected,
-            render_settings=settings_snap,
-            on_scene_done=_on_scene_done,
-            on_queue_done=_on_queue_done,
-        )
-
-    def toggle_pause(self) -> dict[str, Any]:
-        return self._runner.toggle_pause()
-
-    def stop_render(self) -> dict[str, Any]:
-        return self._runner.stop()
-
-    def get_render_status(self) -> dict[str, Any]:
-        return self._runner.get_status()
-
-    def telegram_detect_chat_id(self, token: str) -> dict[str, Any]:
-        res = detect_telegram_chat_id(token)
-        if res.get("ok") and res.get("chat_id"):
-            self.update_settings(
-                {
-                    "telegram_bot_token": token.strip(),
-                    "telegram_chat_id": res["chat_id"],
-                }
-            )
-        return res
-
-    def telegram_send_test(self, token: str, chat_id: str) -> dict[str, Any]:
-        return send_telegram_message(
-            token,
-            chat_id,
-            "MultiTool (RenderQueue): тестовое уведомление. Связь с Telegram настроена.",
-        )
-
-    # ==================================================================
-    # TOOL 2: VOICE TRANSCRIBER
-    # ==================================================================
-    def list_devices(self) -> list[dict[str, Any]]:
-        return self._recorder.list_input_devices()
-
-    def apply_replacements_to_open_text(self) -> dict[str, Any]:
-        self._emit("apply_replacements_now", {}, target="main")
-        return {"ok": True}
-
-    @staticmethod
-    def _apply_word_replacements(text: str, rules: list[dict[str, Any]]) -> str:
-        if not text or not rules:
-            return text
-        out = text
-        for rule in rules:
-            find = str(rule.get("find") or "").strip()
-            repl = str(rule.get("replace") or "")
-            if not find:
-                continue
-            pattern = re.compile(re.escape(find), re.IGNORECASE)
-            out = pattern.sub(lambda _m, r=repl: r, out)
-        return out
-
-    @staticmethod
-    def _build_hotwords(settings: dict[str, Any]) -> str:
-        if not settings.get("replacements_enabled", True):
-            return ""
-        rules = settings.get("word_replacements") or []
-        terms: list[str] = []
-        seen: set[str] = set()
-        for rule in rules:
-            term = str(rule.get("replace") or "").strip()
-            key = term.lower()
-            if term and key not in seen:
-                seen.add(key)
-                terms.append(term)
-            if len(terms) >= 30:
-                break
-        return " ".join(terms)
-
-    def pick_save_dir(self) -> dict[str, Any]:
-        owner = self._dialog_owner()
-        if owner is None:
-            return {"ok": False}
-        result = owner.create_file_dialog(
-            self._dialog_type("FOLDER"),
-            directory=str(self._settings.get("save_dir") or DEFAULT_TRANSCRIPTS_DIR),
-        )
-        if not result:
-            return {"ok": False, "cancelled": True}
-        chosen = result[0] if isinstance(result, (list, tuple)) else str(result)
-        chosen_path = Path(chosen)
-        chosen_path.mkdir(parents=True, exist_ok=True)
-        is_default = chosen_path.resolve() == DEFAULT_TRANSCRIPTS_DIR.resolve()
-        snapshot = self.update_settings(
-            {"save_dir": chosen, "save_dir_custom": not is_default}
-        )
-        return {"ok": True, "save_dir": chosen, "settings": snapshot}
-
-    def reset_save_dir(self) -> dict[str, Any]:
-        DEFAULT_TRANSCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
-        default_str = str(DEFAULT_TRANSCRIPTS_DIR)
-        snapshot = self.update_settings(
-            {"save_dir": default_str, "save_dir_custom": False}
-        )
-        return {"ok": True, "save_dir": default_str, "settings": snapshot}
-
+    # ------------------------------------------------------------------
+    # Recording & Realtime Live Transcription
+    # ------------------------------------------------------------------
     def _start_live_loop(self, append_to_id: str | None) -> None:
         with self._live_lock:
             self._live_stop.set()
@@ -917,6 +537,7 @@ class MultiToolAPI:
             hotwords = self._build_hotwords(settings_snapshot)
             initial_prompt = str(settings_snapshot.get("initial_prompt") or "")
             while not stop_event.is_set():
+                # Scale wait interval gently on long recordings to avoid saturating CPU/GPU
                 wait_sec = min(6.0, max(1.8, last_duration * 0.08))
                 if stop_event.wait(wait_sec):
                     break
@@ -1010,6 +631,9 @@ class MultiToolAPI:
             append_to_id=append_to_id,
         )
 
+    # ------------------------------------------------------------------
+    # File Transcription (Dialog & Drag-and-Drop)
+    # ------------------------------------------------------------------
     def pick_media_file(self) -> dict[str, Any]:
         if self._window is None:
             return {"ok": False}
@@ -1021,8 +645,9 @@ class MultiToolAPI:
             "Аудио и видео (*.mp3;*.wav;*.ogg;*.flac;*.m4a;*.aac;*.wma;*.opus;*.mp4;*.mkv;*.mov;*.avi;*.webm)",
             "Все файлы (*.*)",
         )
+        dialog_type = self._dialog_type("OPEN")
         result = self._window.create_file_dialog(
-            self._dialog_type("OPEN"),
+            dialog_type,
             allow_multiple=False,
             file_types=file_types,
         )
@@ -1261,11 +886,7 @@ class MultiToolAPI:
         include_timestamps: bool = False,
     ) -> Path | None:
         try:
-            save_dir = (
-                Path(save_dir_str.strip())
-                if save_dir_str and save_dir_str.strip()
-                else DEFAULT_TRANSCRIPTS_DIR
-            )
+            save_dir = Path(save_dir_str.strip()) if save_dir_str and save_dir_str.strip() else DEFAULT_TRANSCRIPTS_DIR
             save_dir.mkdir(parents=True, exist_ok=True)
             fmt = fmt.lower().lstrip(".")
             stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
@@ -1277,6 +898,9 @@ class MultiToolAPI:
         except Exception:
             return None
 
+    # ------------------------------------------------------------------
+    # History & Export
+    # ------------------------------------------------------------------
     def update_transcript(
         self, item_id: str, text: str | None = None, title: str | None = None
     ) -> dict[str, Any]:
@@ -1289,6 +913,7 @@ class MultiToolAPI:
                         item["title"] = title.strip()
                     item["updated_at"] = datetime.now().strftime("%H:%M:%S")
                     save_history(self._history)
+                    # If auto_save file exists, keep it in sync
                     saved_path = item.get("saved_path")
                     if saved_path and Path(saved_path).exists():
                         try:
@@ -1313,6 +938,7 @@ class MultiToolAPI:
     def rename_speaker(
         self, item_id: str, speaker_id: str, new_name: str
     ) -> dict[str, Any]:
+        """Rename a detected speaker in an already transcribed conversation."""
         with self._state_lock:
             item = next((i for i in self._history if i.get("id") == item_id), None)
             if item is None:
@@ -1436,8 +1062,9 @@ class MultiToolAPI:
             "md": "Markdown (*.md)",
         }.get(fmt, "Все файлы (*.*)")
 
+        dialog_type = self._dialog_type("SAVE")
         result = self._window.create_file_dialog(
-            self._dialog_type("SAVE"),
+            dialog_type,
             directory=save_dir_str,
             save_filename=default_name,
             file_types=(filter_label,),

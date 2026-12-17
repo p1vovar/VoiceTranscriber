@@ -3,559 +3,243 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MultiTool</title>
+  <title>Voice Transcriber</title>
   <link rel="stylesheet" href="styles.css" />
   <style id="active-theme-style"></style>
 </head>
 <body>
-  <script>
-    if (window.location.hash.startsWith("#settings")) {
-      document.body.classList.add("settings-only");
-    }
-  </script>
-
   <div id="app" class="app-shell">
-    <!-- Top Workspaces Bar (Blender-style) -->
-    <header class="workspace-bar">
-      <nav id="workspace-tabs" class="workspace-tabs" aria-label="Пространства инструментов">
-        <button id="tab-tool-render" type="button" class="tool-tab active" data-tool="render" title="Очередь рендера Blender (Ctrl+1)">
-          <svg class="tool-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="12 2 2 7 12 12 22 7 12 2" />
-            <polyline points="2 17 12 22 22 17" />
-            <polyline points="2 12 12 17 22 12" />
-          </svg>
-          <span class="tool-tab-label">Blender Рендер</span>
-          <span id="tab-dot-render" class="tool-tab-dot hidden"></span>
-        </button>
-
-        <button id="tab-tool-transcriber" type="button" class="tool-tab" data-tool="transcriber" title="Расшифровка речи и аудио в текст (Ctrl+2)">
-          <svg class="tool-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-            <line x1="12" x2="12" y1="19" y2="22" />
-          </svg>
-          <span class="tool-tab-label">Аудио в текст</span>
-          <span id="tab-dot-transcriber" class="tool-tab-dot hidden"></span>
-        </button>
-      </nav>
-    </header>
-
-    <div class="app-body">
-    <!-- Unified Left Sidebar -->
+    <!-- Sidebar -->
     <aside class="sidebar">
-      <!-- Sidebar Pane: RenderQueue -->
-      <div id="sidebar-render" class="sidebar-tool-pane">
-        <div class="sidebar-top">
-          <button id="btn-open-blend" class="btn btn-primary btn-full">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="17 8 12 3 7 8" />
-              <line x1="12" y1="3" x2="12" y2="15" />
-            </svg>
-            <span>Открыть .blend</span>
-          </button>
+      <div class="sidebar-top">
+        <button id="btn-new-session" class="btn btn-primary btn-full" title="Очистить поле для новой записи">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" x2="12" y1="5" y2="19"/>
+            <line x1="5" x2="19" y1="12" y2="12"/>
+          </svg>
+          <span>Новая расшифровка</span>
+        </button>
 
-          <div class="search-box">
-            <svg class="icon search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="11" cy="11" r="8" />
-              <path d="m21 21-4.3-4.3" />
-            </svg>
-            <input id="project-search" type="text" placeholder="Поиск проектов..." autocomplete="off" />
-          </div>
-        </div>
-
-        <div class="sidebar-section-label">
-          <span>Недавние проекты</span>
-          <span id="projects-count" class="badge-muted">0</span>
-        </div>
-
-        <div id="projects-list" class="history-list">
-          <div class="history-empty">Перетащи .blend файл или нажми «Открыть .blend»</div>
+        <div class="search-box">
+          <svg class="icon search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/>
+            <path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input id="history-search" type="text" placeholder="Поиск по истории..." autocomplete="off" />
         </div>
       </div>
 
-      <!-- Sidebar Pane: Voice Transcriber -->
-      <div id="sidebar-transcriber" class="sidebar-tool-pane hidden">
-        <div class="sidebar-top">
-          <button id="btn-new-session" class="btn btn-primary btn-full" title="Очистить поле для новой записи">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="12" x2="12" y1="5" y2="19" />
-              <line x1="5" x2="19" y1="12" y2="12" />
-            </svg>
-            <span>Новая расшифровка</span>
-          </button>
-
-          <div class="search-box">
-            <svg class="icon search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="11" cy="11" r="8" />
-              <path d="m21 21-4.3-4.3" />
-            </svg>
-            <input id="history-search" type="text" placeholder="Поиск по истории..." autocomplete="off" />
-          </div>
-        </div>
-
-        <div class="sidebar-section-label">
-          <span>История</span>
-          <span id="history-count" class="badge-muted">0</span>
-        </div>
-
-        <div id="history-list" class="history-list"></div>
+      <div class="sidebar-section-label">
+        <span>История</span>
+        <span id="history-count" class="badge-muted">0</span>
       </div>
 
-      <!-- Shared Sidebar Footer -->
+      <div id="history-list" class="history-list"></div>
+
       <div class="sidebar-footer">
-        <div id="blender-pill" class="hw-pill" title="Путь к Blender">
-          <span class="hw-dot"></span>
-          <span id="blender-pill-text">Blender...</span>
-        </div>
-        <div id="hw-indicator" class="hw-pill hidden" title="Устройство вычислений Whisper">
+        <div id="hw-indicator" class="hw-pill" title="Устройство вычислений">
           <span class="hw-dot"></span>
           <span id="hw-label">Проверка GPU...</span>
         </div>
-        <button id="btn-open-settings" class="btn-icon" title="Настройки">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        <button id="btn-open-settings" class="btn btn-ghost btn-icon-label" title="Настройки">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+            <circle cx="12" cy="12" r="3"/>
           </svg>
+          <span>Настройки</span>
         </button>
       </div>
     </aside>
 
-    <!-- Main Content Area -->
+    <!-- Main Unified Workspace (Centered Column + Floating Bottom Dock) -->
     <main class="main-area">
-      <!-- ============================================================ -->
-      <!-- VIEW 1: BLENDER RENDER QUEUE                                 -->
-      <!-- ============================================================ -->
-      <div id="view-render" class="tool-view">
+      <div class="workspace-column">
+        <!-- Header -->
         <header class="transcript-header">
-          <div class="header-title-block">
-            <div id="project-title" class="project-title-text">Проект не выбран</div>
-            <div id="project-path-sub" class="project-path-sub">Выбери или перетащи .blend файл для загрузки сцен</div>
+          <div class="transcript-title-wrap">
+            <input id="transcript-title-input" class="transcript-title-input" type="text" placeholder="Новая расшифровка" />
+            <div class="transcript-meta">
+              <span id="transcript-meta-text"></span>
+              <span id="pill-model" class="meta-pill">large-v3-turbo</span>
+              <span id="pill-lang" class="meta-pill">Авто</span>
+              <button id="pill-diar" type="button" class="meta-pill meta-pill-btn" title="Нажми, чтобы включить или выключить разделение по голосам">Спикеры: Авто</button>
+              <span id="pill-live" class="meta-pill meta-pill-live hidden">LIVE</span>
+            </div>
           </div>
 
-          <div class="header-actions">
-            <span id="pill-blender-ver" class="meta-pill hidden">Blender</span>
-            <button id="pill-tg-status" class="meta-pill meta-pill-btn meta-pill-off" title="Настройки уведомлений Telegram">
-              TG: Выкл
-            </button>
-            <button id="btn-reload-project" class="btn btn-secondary btn-sm hidden" title="Перечитать сцены из .blend">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="23 4 23 10 17 10" />
-                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+          <div class="transcript-actions">
+            <div class="segmented">
+              <button id="btn-mode-text" class="seg-btn active">Текст</button>
+              <button id="btn-mode-segments" class="seg-btn">Таймкоды</button>
+            </div>
+
+            <button id="btn-copy-text" class="btn btn-primary" title="Скопировать текст в буфер обмена">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
               </svg>
-              <span>Обновить</span>
+              <span>Копировать</span>
             </button>
+
+            <div class="dropdown">
+              <button id="btn-export-menu" class="btn btn-secondary" title="Сохранить в файл">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="7 10 12 15 17 10"/>
+                  <line x1="12" x2="12" y1="15" y2="3"/>
+                </svg>
+                <span>Файл</span>
+              </button>
+              <div id="export-dropdown" class="dropdown-menu hidden">
+                <button class="dropdown-item" data-export="quick-txt">В папку сохранения (.txt)</button>
+                <button class="dropdown-item" data-export="quick-txt-ts">В папку сохранения с таймкодами (.txt)</button>
+                <button class="dropdown-item" data-export="quick-srt">В папку сохранения (.srt)</button>
+                <div class="dropdown-divider"></div>
+                <button class="dropdown-item" data-export="txt">Сохранить как TXT...</button>
+                <button class="dropdown-item" data-export="txt-ts">Сохранить как TXT с таймкодами...</button>
+                <button class="dropdown-item" data-export="md">Сохранить как Markdown...</button>
+                <button class="dropdown-item" data-export="srt">Сохранить как субтитры SRT...</button>
+              </div>
+            </div>
           </div>
         </header>
 
-        <div class="workspace-scroll">
-          <div id="shimmer-banner" class="shimmer-banner hidden">
-            <span class="shimmer-dot"></span>
-            <span id="shimmer-banner-text" class="shimmer-text">Читаю проект в Blender...</span>
+        <!-- Inline Progress Banner (visible during final transcription) -->
+        <section id="progress-banner" class="progress-banner hidden">
+          <div class="progress-banner-row">
+            <div class="spinner-sm"></div>
+            <span id="progress-title" class="progress-banner-title">Расшифровка...</span>
+            <span id="progress-status" class="progress-banner-status">Подготовка модели...</span>
+            <button id="btn-cancel-transcribe" class="btn btn-ghost btn-sm btn-danger-text">Отменить</button>
           </div>
+          <div class="progress-bar-track">
+            <div id="progress-bar-fill" class="progress-bar-fill" style="width: 0%"></div>
+          </div>
+        </section>
 
-          <section id="empty-state" class="empty-state transcript-surface">
-            <div class="empty-icon-wrap">
-              <svg class="icon-xl accent-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="12 2 2 7 12 12 22 7 12 2" />
-                <polyline points="2 17 12 22 22 17" />
-                <polyline points="2 12 12 17 22 12" />
-              </svg>
+        <!-- Speakers Rename Bar (visible when transcript has detected speakers) -->
+        <section id="speakers-bar" class="speakers-bar hidden">
+          <div class="speakers-bar-head">
+            <span class="speakers-bar-title">Собеседники</span>
+            <span class="speakers-bar-hint">Нажми на имя, чтобы переименовать</span>
+          </div>
+          <div id="speakers-list" class="speakers-list"></div>
+        </section>
+
+        <!-- Clean Text Sheet + Shimmer Status Indicator -->
+        <div class="transcript-body">
+          <div class="transcript-surface">
+            <textarea
+              id="transcript-editor"
+              class="transcript-editor"
+              spellcheck="false"
+              placeholder="Нажми кнопку записи снизу или перетащи файл в окно."
+            ></textarea>
+            <div id="shimmer-status" class="shimmer-status hidden">
+              <span class="shimmer-dot"></span>
+              <span id="shimmer-label" class="shimmer-text">Расшифровываю...</span>
             </div>
-            <h2>Последовательный рендер сцен Blender</h2>
-            <p>Перетащи сюда файл <code>.blend</code> или выбери его кнопкой ниже. Программа подтянет все сцены, их диапазоны кадров и настройки качества.</p>
-            <button id="btn-empty-open" class="btn btn-primary">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-              </svg>
-              <span>Выбрать .blend файл</span>
-            </button>
-          </section>
-
-          <div id="project-workspace" class="project-workspace hidden">
-            <section class="panel-card transcript-surface">
-              <div class="panel-head">
-                <div class="panel-head-left">
-                  <h3>Настройки качества рендера</h3>
-                  <label class="inline-switch">
-                    <label class="switch switch-sm">
-                      <input id="toggle-override-render" type="checkbox" checked />
-                      <span class="slider"></span>
-                    </label>
-                    <span id="override-state-label" class="setting-desc">Переопределять параметры проекта</span>
-                  </label>
-                </div>
-                <div class="inline-actions">
-                  <button id="btn-sync-from-blend" class="btn btn-ghost btn-sm" title="Подставить значения из активной сцены .blend">
-                    Взять из проекта
-                  </button>
-                </div>
-              </div>
-
-              <div id="quality-controls-grid" class="quality-grid">
-                <div class="q-item">
-                  <div class="q-label-row">
-                    <label for="range-samples">Сэмплы (Samples)</label>
-                    <input id="num-samples" class="num-mini" type="number" min="1" max="16384" value="128" />
-                  </div>
-                  <input id="range-samples" type="range" min="16" max="1024" step="16" value="128" />
-                  <div class="preset-chips">
-                    <button type="button" class="chip" data-samples="32">32</button>
-                    <button type="button" class="chip" data-samples="64">64</button>
-                    <button type="button" class="chip" data-samples="128">128</button>
-                    <button type="button" class="chip" data-samples="256">256</button>
-                    <button type="button" class="chip" data-samples="512">512</button>
-                    <button type="button" class="chip" data-samples="1024">1024</button>
-                  </div>
-                </div>
-
-                <div class="q-item">
-                  <div class="q-label-row">
-                    <label for="range-threshold">Noise Threshold</label>
-                    <div class="q-inline-right">
-                      <span id="val-threshold" class="range-val-inline">0.050</span>
-                      <label class="check-mini" title="Adaptive Sampling">
-                        <input id="chk-adaptive" type="checkbox" checked />
-                        <span>Adaptive</span>
-                      </label>
-                    </div>
-                  </div>
-                  <input id="range-threshold" type="range" min="0.001" max="0.200" step="0.001" value="0.050" />
-                  <div class="preset-chips">
-                    <button type="button" class="chip" data-threshold="0.01">0.01</button>
-                    <button type="button" class="chip" data-threshold="0.03">0.03</button>
-                    <button type="button" class="chip" data-threshold="0.05">0.05</button>
-                    <button type="button" class="chip" data-threshold="0.10">0.10</button>
-                  </div>
-                </div>
-
-                <div class="q-item">
-                  <div class="q-label-row">
-                    <label for="range-res-pct">Масштаб разрешения</label>
-                    <span id="val-res-pct" class="range-val-inline">100%</span>
-                  </div>
-                  <input id="range-res-pct" type="range" min="25" max="200" step="5" value="100" />
-                  <div class="preset-chips">
-                    <button type="button" class="chip" data-res="50">50%</button>
-                    <button type="button" class="chip" data-res="75">75%</button>
-                    <button type="button" class="chip" data-res="100">100%</button>
-                    <button type="button" class="chip" data-res="150">150%</button>
-                  </div>
-                </div>
-
-                <div class="q-item">
-                  <div class="q-label-row">
-                    <label for="toggle-denoise">Деноиз (Denoise)</label>
-                    <label class="switch switch-sm">
-                      <input id="toggle-denoise" type="checkbox" checked />
-                      <span class="slider"></span>
-                    </label>
-                  </div>
-                  <select id="select-denoiser" class="select-input select-compact">
-                    <option value="AUTO">Авто (как в Blender)</option>
-                    <option value="OPENIMAGEDENOISE">OpenImageDenoise (CPU/GPU)</option>
-                    <option value="OPTIX">OptiX (NVIDIA RTX)</option>
-                  </select>
-                </div>
-
-                <div class="q-item">
-                  <div class="q-label-row">
-                    <label for="select-engine">Движок и устройство</label>
-                  </div>
-                  <div class="dual-select">
-                    <select id="select-engine" class="select-input select-compact">
-                      <option value="keep">Движок: из проекта</option>
-                      <option value="CYCLES">Cycles</option>
-                      <option value="EEVEE">EEVEE</option>
-                    </select>
-                    <select id="select-render-device" class="select-input select-compact">
-                      <option value="keep">Устройство: из проекта</option>
-                      <option value="GPU">GPU</option>
-                      <option value="CPU">CPU</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div class="q-item">
-                  <div class="q-label-row">
-                    <label for="select-output-format">Формат вывода</label>
-                  </div>
-                  <select id="select-output-format" class="select-input select-compact">
-                    <option value="keep">Как в сцене (.blend)</option>
-                    <option value="PNG">PNG (последовательность кадров)</option>
-                    <option value="JPEG">JPEG (последовательность кадров)</option>
-                    <option value="OPEN_EXR">OpenEXR (кадры)</option>
-                    <option value="FFMPEG_MP4">MP4 видео (H.264)</option>
-                  </select>
-                </div>
-              </div>
-            </section>
-
-            <section class="panel-card transcript-surface">
-              <div class="panel-head">
-                <div class="panel-head-left">
-                  <h3>Очередь сцен</h3>
-                  <span id="scenes-selected-badge" class="badge-muted">0 из 0</span>
-                </div>
-                <div class="inline-actions">
-                  <button id="btn-select-all" class="btn btn-ghost btn-sm">Выбрать все</button>
-                  <button id="btn-select-none" class="btn btn-ghost btn-sm">Снять все</button>
-                  <button id="btn-apply-base-folders" class="btn btn-secondary btn-sm" title="Назначить всем сценам подпапки внутри базовой папки вывода">
-                    Раскидать по папкам
-                  </button>
-                </div>
-              </div>
-              <div id="scenes-list" class="scenes-list"></div>
-            </section>
-
-            <section class="panel-card transcript-surface log-panel">
-              <div class="panel-head">
-                <div class="panel-head-left">
-                  <h3>Лог рендера</h3>
-                  <span id="log-count-badge" class="badge-muted">0</span>
-                </div>
-                <div class="inline-actions">
-                  <button id="btn-copy-log" class="btn btn-ghost btn-sm">Копировать</button>
-                  <button id="btn-clear-log" class="btn btn-ghost btn-sm">Очистить</button>
-                </div>
-              </div>
-              <pre id="render-log-output" class="render-log-output">Лог появится после запуска рендера.</pre>
-            </section>
           </div>
+          <div id="transcript-segments" class="transcript-segments hidden"></div>
         </div>
 
-        <div class="dock-wrap">
-          <div class="floating-dock render-dock">
-            <div class="dock-controls">
-              <button id="btn-render-start" class="btn btn-primary dock-main-btn">
-                <svg id="icon-start-play" class="icon" viewBox="0 0 24 24" fill="currentColor">
-                  <polygon points="6 4 20 12 6 20 6 4" />
-                </svg>
-                <svg id="icon-start-pause" class="icon hidden" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="6" y="4" width="4" height="16" rx="1" />
-                  <rect x="14" y="4" width="4" height="16" rx="1" />
-                </svg>
-                <span id="btn-render-start-label">Запустить рендер</span>
-              </button>
-
-              <button id="btn-render-stop" class="btn btn-danger btn-sm hidden" title="Остановить рендер">
-                <svg class="icon" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="6" y="6" width="12" height="12" rx="2" />
-                </svg>
-                <span>Стоп</span>
-              </button>
-            </div>
-
-            <div class="dock-status-col">
-              <div class="dock-status-top">
-                <span id="dock-status-text" class="dock-status-text">Готов к запуску</span>
-                <span id="dock-sample-text" class="dock-sample-text"></span>
-              </div>
-              <div class="progress-track">
-                <div id="dock-progress-fill" class="progress-fill" style="width: 0%"></div>
-              </div>
-            </div>
-
-            <div class="dock-right">
-              <div id="dock-frame-times" class="dock-frame-times hidden">
-                <span id="dock-cur-frame-time">Кадр: 00:00.0</span>
-                <span id="dock-last-frame-time">Прошлый: --</span>
-              </div>
-              <span id="dock-timer" class="dock-timer" title="Общее время очереди">00:00</span>
-            </div>
-          </div>
+        <!-- Subtle Status Line above Dock -->
+        <div class="sheet-status-row">
+          <span id="save-status" class="save-status">Готов к работе</span>
+          <span id="word-stats" class="word-stats">0 слов</span>
         </div>
       </div>
 
-      <!-- ============================================================ -->
-      <!-- VIEW 2: VOICE TRANSCRIBER                                    -->
-      <!-- ============================================================ -->
-      <div id="view-transcriber" class="tool-view hidden">
-        <div class="workspace-column">
-          <header class="transcript-header">
-            <div class="transcript-title-wrap">
-              <input id="transcript-title-input" class="transcript-title-input" type="text" placeholder="Новая расшифровка" />
-              <div class="transcript-meta">
-                <span id="transcript-meta-text"></span>
-                <span id="pill-model" class="meta-pill">large-v3-turbo</span>
-                <span id="pill-lang" class="meta-pill">Авто</span>
-                <button id="pill-diar" type="button" class="meta-pill meta-pill-btn" title="Нажми, чтобы включить или выключить разделение по голосам">Спикеры: Авто</button>
-                <span id="pill-live" class="meta-pill meta-pill-live hidden">LIVE</span>
-              </div>
-            </div>
+      <!-- Floating Bottom Capsule Dock -->
+      <div class="floating-dock-wrap">
+        <div class="floating-dock">
+          <button id="btn-rec-main" class="btn-record-main" title="Начать / остановить запись">
+            <span class="rec-core"></span>
+          </button>
 
-            <div class="transcript-actions">
-              <div class="segmented">
-                <button id="btn-mode-text" class="seg-btn active">Текст</button>
-                <button id="btn-mode-segments" class="seg-btn">Таймкоды</button>
-              </div>
-
-              <button id="btn-copy-text" class="btn btn-primary" title="Скопировать текст в буфер обмена">
-                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-                </svg>
-                <span>Копировать</span>
-              </button>
-
-              <div class="dropdown">
-                <button id="btn-export-menu" class="btn btn-secondary" title="Сохранить в файл">
-                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" x2="12" y1="15" y2="3" />
-                  </svg>
-                  <span>Файл</span>
-                </button>
-                <div id="export-dropdown" class="dropdown-menu hidden">
-                  <button class="dropdown-item" data-export="quick-txt">В папку сохранения (.txt)</button>
-                  <button class="dropdown-item" data-export="quick-txt-ts">В папку сохранения с таймкодами (.txt)</button>
-                  <button class="dropdown-item" data-export="quick-srt">В папку сохранения (.srt)</button>
-                  <div class="dropdown-divider"></div>
-                  <button class="dropdown-item" data-export="txt">Сохранить как TXT...</button>
-                  <button class="dropdown-item" data-export="txt-ts">Сохранить как TXT с таймкодами...</button>
-                  <button class="dropdown-item" data-export="md">Сохранить как Markdown...</button>
-                  <button class="dropdown-item" data-export="srt">Сохранить как субтитры SRT...</button>
-                </div>
-              </div>
-            </div>
-          </header>
-
-          <section id="progress-banner" class="progress-banner hidden">
-            <div class="progress-banner-row">
-              <div class="spinner-sm"></div>
-              <span id="progress-title" class="progress-banner-title">Расшифровка...</span>
-              <span id="progress-status" class="progress-banner-status">Подготовка модели...</span>
-              <button id="btn-cancel-transcribe" class="btn btn-ghost btn-sm btn-danger-text">Отменить</button>
-            </div>
-            <div class="progress-bar-track">
-              <div id="progress-bar-fill" class="progress-bar-fill" style="width: 0%"></div>
-            </div>
-          </section>
-
-          <section id="speakers-bar" class="speakers-bar hidden">
-            <div class="speakers-bar-head">
-              <span class="speakers-bar-title">Собеседники</span>
-              <span class="speakers-bar-hint">Нажми на имя, чтобы переименовать</span>
-            </div>
-            <div id="speakers-list" class="speakers-list"></div>
-          </section>
-
-          <div class="transcript-body">
-            <div id="vt-transcript-surface" class="transcript-surface">
-              <textarea
-                id="transcript-editor"
-                class="transcript-editor"
-                spellcheck="false"
-                placeholder="Нажми кнопку записи снизу или перетащи аудио/видео файл в окно."
-              ></textarea>
-              <div id="shimmer-status" class="shimmer-status hidden">
-                <span class="shimmer-dot"></span>
-                <span id="shimmer-label" class="shimmer-text">Расшифровываю...</span>
-              </div>
-            </div>
-            <div id="transcript-segments" class="transcript-segments hidden"></div>
-          </div>
-
-          <div class="sheet-status-row">
-            <span id="save-status" class="save-status">Готов к работе</span>
-            <span id="word-stats" class="word-stats">0 слов</span>
-          </div>
-        </div>
-
-        <div class="floating-dock-wrap">
-          <div class="floating-dock">
-            <button id="btn-rec-main" class="btn-record-main" title="Начать / остановить запись">
-              <span class="rec-core"></span>
-            </button>
-
-            <div class="deck-rec-controls">
-              <button id="btn-rec-pause" class="btn btn-secondary btn-circle-sm hidden" title="Пауза / продолжить">
-                <svg id="icon-pause" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <rect width="4" height="16" x="6" y="4" rx="1" /><rect width="4" height="16" x="14" y="4" rx="1" />
-                </svg>
-                <svg id="icon-play" class="icon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <polygon points="6 3 20 12 6 21 6 3" />
-                </svg>
-              </button>
-              <button id="btn-rec-cancel" class="btn btn-secondary btn-circle-sm hidden" title="Отменить запись">
-                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M18 6 6 18" /><path d="m6 6 12 12" />
-                </svg>
-              </button>
-            </div>
-
-            <div class="dock-wave-area">
-              <canvas id="waveform-canvas" width="320" height="36"></canvas>
-              <div class="dock-meta">
-                <span id="rec-state-label" class="rec-state-label">Готов к записи</span>
-                <span id="rec-timer" class="rec-timer">00:00</span>
-              </div>
-            </div>
-
-            <div class="dock-divider"></div>
-
-            <button id="btn-pick-file" class="btn btn-secondary btn-dock-file" title="Выбрать аудио или видео файл (или перетащи в окно)">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="17 8 12 3 7 8" />
-                <line x1="12" x2="12" y1="3" y2="15" />
+          <div class="deck-rec-controls">
+            <button id="btn-rec-pause" class="btn btn-secondary btn-circle-sm hidden" title="Пауза / продолжить">
+              <svg id="icon-pause" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="4" height="16" x="6" y="4" rx="1"/><rect width="4" height="16" x="14" y="4" rx="1"/>
               </svg>
-              <span>Файл</span>
+              <svg id="icon-play" class="icon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="6 3 20 12 6 21 6 3"/>
+              </svg>
+            </button>
+            <button id="btn-rec-cancel" class="btn btn-secondary btn-circle-sm hidden" title="Отменить запись">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+              </svg>
             </button>
           </div>
+
+          <div class="dock-wave-area">
+            <canvas id="waveform-canvas" width="320" height="36"></canvas>
+            <div class="dock-meta">
+              <span id="rec-state-label" class="rec-state-label">Готов к записи</span>
+              <span id="rec-timer" class="rec-timer">00:00</span>
+            </div>
+          </div>
+
+          <div class="dock-divider"></div>
+
+          <button id="btn-pick-file" class="btn btn-secondary btn-dock-file" title="Выбрать аудио или видео файл (или перетащи в окно)">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" x2="12" y1="3" y2="15"/>
+            </svg>
+            <span>Файл</span>
+          </button>
         </div>
       </div>
     </main>
-    </div>
   </div>
 
   <!-- Global Drag Overlay -->
   <div id="drag-overlay" class="drag-overlay hidden">
     <div class="drag-overlay-box">
-      <button id="btn-close-drag" class="btn-icon drag-close-btn" title="Закрыть (Esc)">
-        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <line x1="18" y1="6" x2="6" y2="18" />
-          <line x1="6" y1="6" x2="18" y2="18" />
+      <button id="btn-close-drag-overlay" class="btn btn-ghost btn-icon-only drag-close-btn" title="Закрыть (Esc)">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
         </svg>
       </button>
       <svg class="icon icon-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-        <polyline points="17 8 12 3 7 8" />
-        <line x1="12" x2="12" y1="3" y2="15" />
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" x2="12" y1="3" y2="15"/>
       </svg>
-      <p>Отпусти .blend или аудио/видео файл</p>
-      <span class="drag-overlay-hint">Инструмент переключится автоматически. Нажми Esc для отмены.</span>
+      <p>Отпусти файл для расшифровки</p>
+      <span class="drag-overlay-hint">Нажми Esc или кликни вне рамки, чтобы отменить</span>
     </div>
   </div>
 
-  <!-- Detached Native Settings Window (#settings) -->
+  <!-- Settings Modal -->
   <div id="settings-modal" class="modal-backdrop hidden">
     <div id="settings-window" class="modal-window">
       <div id="settings-drag-handle" class="modal-header modal-draggable">
         <h2>Настройки</h2>
-        <button id="btn-close-settings" class="btn-icon" title="Закрыть (Esc)">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </button>
+        <div class="modal-window-controls">
+          <button id="btn-maximize-settings" class="btn btn-ghost btn-icon-only" title="Развернуть / Обычный размер">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="14" height="14" x="5" y="5" rx="2"/>
+            </svg>
+          </button>
+          <button id="btn-close-settings" class="btn btn-ghost btn-icon-only" title="Закрыть (Esc)">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+            </svg>
+          </button>
+        </div>
       </div>
 
       <div class="modal-body">
         <nav class="settings-nav">
-          <div class="settings-nav-group">Общие</div>
-          <button class="settings-tab active" data-tab="appearance">Оформление и темы</button>
+          <button class="settings-tab active" data-tab="appearance">Внешний вид и темы</button>
           <button class="settings-tab" data-tab="fonts">Шрифты</button>
-
-          <div class="settings-nav-group">Blender Рендер</div>
-          <button class="settings-tab" data-tab="blender">Blender и папки</button>
-          <button class="settings-tab" data-tab="telegram">Telegram</button>
-
-          <div class="settings-nav-group">Аудио в текст</div>
-          <button class="settings-tab" data-tab="engine">Модель и аудио</button>
           <button class="settings-tab" data-tab="replacements">Замена слов</button>
           <button class="settings-tab" data-tab="storage">Сохранение</button>
+          <button class="settings-tab" data-tab="engine">Модель и аудио</button>
           <button class="settings-tab" data-tab="stats">Статистика</button>
         </nav>
 
@@ -581,7 +265,7 @@
               <div class="setting-block-head">
                 <div>
                   <h3>Акцентный цвет</h3>
-                  <p class="setting-desc">Цвет кнопок, выделений, прогресса и звуковой волны</p>
+                  <p class="setting-desc">Цвет кнопок, выделений и звуковой волны</p>
                 </div>
                 <button id="btn-reset-accent" class="btn btn-ghost btn-sm">Сбросить цвет</button>
               </div>
@@ -614,11 +298,11 @@
 
               <div class="setting-row">
                 <div class="setting-label-col">
-                  <label for="range-font-size">Размер текста (расшифровка и лог)</label>
+                  <label for="range-font-size">Размер текста</label>
                 </div>
                 <div class="range-wrap">
-                  <input id="range-font-size" type="range" min="12" max="28" step="1" value="15" />
-                  <span id="val-font-size" class="range-val">15 px</span>
+                  <input id="range-font-size" type="range" min="12" max="28" step="1" value="16" />
+                  <span id="val-font-size" class="range-val">16 px</span>
                 </div>
               </div>
 
@@ -627,8 +311,8 @@
                   <label for="range-line-height">Межстрочный интервал</label>
                 </div>
                 <div class="range-wrap">
-                  <input id="range-line-height" type="range" min="1.2" max="2.1" step="0.05" value="1.60" />
-                  <span id="val-line-height" class="range-val">1.60</span>
+                  <input id="range-line-height" type="range" min="1.3" max="2.1" step="0.05" value="1.65" />
+                  <span id="val-line-height" class="range-val">1.65</span>
                 </div>
               </div>
             </div>
@@ -638,14 +322,14 @@
               <div class="setting-row">
                 <div class="setting-label-col">
                   <label>Размер окна</label>
-                  <span class="setting-desc">1240 x 820</span>
+                  <span class="setting-desc">1220 × 800</span>
                 </div>
                 <button id="btn-reset-window-size" class="btn btn-secondary btn-sm">Сбросить размер</button>
               </div>
               <div class="setting-row">
                 <div class="setting-label-col">
                   <label>Сбросить все настройки</label>
-                  <span class="setting-desc">Проекты и история расшифровок сохранятся</span>
+                  <span class="setting-desc">История расшифровок сохранится</span>
                 </div>
                 <button id="btn-reset-all-settings" class="btn btn-ghost btn-sm btn-danger-text">Сбросить всё</button>
               </div>
@@ -659,14 +343,14 @@
               <div class="setting-row">
                 <div class="setting-label-col">
                   <label for="select-ui-font">Шрифт интерфейса</label>
-                  <span class="setting-desc">Кнопки, меню, заголовки, списки</span>
+                  <span class="setting-desc">Кнопки, меню, заголовки</span>
                 </div>
                 <select id="select-ui-font" class="select-input"></select>
               </div>
               <div class="setting-row">
                 <div class="setting-label-col">
-                  <label for="select-transcript-font">Шрифт контента и лога</label>
-                  <span class="setting-desc">Редактор расшифровки, сегменты и лог Blender</span>
+                  <label for="select-transcript-font">Шрифт расшифровки</label>
+                  <span class="setting-desc">Текст в редакторе и списке сегментов</span>
                 </div>
                 <select id="select-transcript-font" class="select-input"></select>
               </div>
@@ -687,125 +371,86 @@
             </div>
           </div>
 
-          <!-- Tab: Blender & Folders -->
-          <div class="settings-pane" data-pane="blender">
+          <!-- Tab: Word Replacements -->
+          <div class="settings-pane" data-pane="replacements">
             <div class="setting-block">
-              <div class="setting-block-head">
-                <div>
-                  <h3>Исполняемый файл Blender</h3>
-                  <p class="setting-desc">Используется для чтения сцен и фонового рендера</p>
-                </div>
-                <button id="btn-refresh-blenders" class="btn btn-ghost btn-sm">Найти</button>
-              </div>
-
               <div class="setting-row">
                 <div class="setting-label-col">
-                  <label for="select-blender-install">Найденные версии</label>
+                  <label for="toggle-replacements">Автозамена слов</label>
+                  <span class="setting-desc">Применяется автоматически после расшифровки</span>
                 </div>
-                <select id="select-blender-install" class="select-input"></select>
+                <label class="switch">
+                  <input id="toggle-replacements" type="checkbox" />
+                  <span class="slider"></span>
+                </label>
               </div>
 
+              <div class="replacement-form">
+                <input id="input-repl-find" class="text-input" type="text" placeholder="Исходное слово" />
+                <input id="input-repl-to" class="text-input" type="text" placeholder="Замена" />
+                <button id="btn-add-replacement" class="btn btn-primary btn-sm">Добавить</button>
+              </div>
+
+              <div id="replacements-list" class="custom-fonts-list"></div>
+
+              <div class="setting-row" style="margin-top: 6px;">
+                <span class="setting-desc">Применить правила к текущему тексту</span>
+                <button id="btn-apply-replacements-now" class="btn btn-secondary btn-sm">Применить</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab: Storage -->
+          <div class="settings-pane" data-pane="storage">
+            <div class="setting-block">
+              <h3>Папка для расшифровок</h3>
               <div class="path-picker">
-                <input id="input-blender-path" class="text-input" type="text" placeholder="C:\Program Files\Blender Foundation\...\blender.exe" />
-                <button id="btn-pick-blender" class="btn btn-secondary">Выбрать .exe</button>
+                <input id="input-save-dir" class="text-input" type="text" readonly />
+                <button id="btn-pick-save-dir" class="btn btn-secondary">Выбрать</button>
+                <button id="btn-reset-save-dir" class="btn btn-ghost" title="Использовать папку transcripts внутри проекта">По умолчанию</button>
+                <button id="btn-open-save-dir" class="btn btn-ghost">Открыть</button>
               </div>
             </div>
 
             <div class="setting-block">
-              <h3>Базовая папка для рендеров</h3>
-              <p class="setting-desc">Используется по умолчанию при открытии новых проектов (для каждой сцены папку можно сменить отдельно)</p>
-              <div class="path-picker">
-                <input id="input-output-base-dir" class="text-input" type="text" readonly />
-                <button id="btn-pick-output-dir" class="btn btn-secondary">Выбрать</button>
-                <button id="btn-reset-output-dir" class="btn btn-ghost">По умолчанию</button>
-                <button id="btn-open-output-dir" class="btn btn-ghost">Открыть</button>
-              </div>
-
+              <h3>Автосохранение и формат</h3>
               <div class="setting-row">
                 <div class="setting-label-col">
-                  <label for="toggle-auto-subfolder">Создавать подпапку для каждой сцены</label>
-                  <span class="setting-desc">renders / Проект / ИмяСцены</span>
+                  <label for="toggle-auto-save">Автоматически создавать файл</label>
+                  <span class="setting-desc">Если выключено, текст остаётся в окне и истории приложения</span>
                 </div>
                 <label class="switch">
-                  <input id="toggle-auto-subfolder" type="checkbox" />
+                  <input id="toggle-auto-save" type="checkbox" />
                   <span class="slider"></span>
                 </label>
               </div>
 
               <div class="setting-row">
                 <div class="setting-label-col">
-                  <label for="select-after-finish">Действие после завершения очереди</label>
+                  <label for="toggle-save-timestamps">Сохранять таймкоды фраз</label>
+                  <span class="setting-desc">Добавляет [00:00 - 00:05] перед каждой фразой в файлах TXT и при автосохранении</span>
                 </div>
-                <select id="select-after-finish" class="select-input">
-                  <option value="none">Ничего</option>
-                  <option value="sound">Звуковой сигнал Windows</option>
-                  <option value="open_folder">Открыть папку с рендером</option>
+                <label class="switch">
+                  <input id="toggle-save-timestamps" type="checkbox" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label-col">
+                  <label for="select-auto-format">Формат файла</label>
+                  <span class="setting-desc">TXT (чистый текст), Markdown или SRT с таймкодами</span>
+                </div>
+                <select id="select-auto-format" class="select-input">
+                  <option value="txt">TXT (.txt)</option>
+                  <option value="md">Markdown (.md)</option>
+                  <option value="srt">Субтитры (.srt)</option>
                 </select>
               </div>
             </div>
           </div>
 
-          <!-- Tab: Telegram -->
-          <div class="settings-pane" data-pane="telegram">
-            <div class="setting-block">
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <label for="toggle-tg-enabled">Уведомления в Telegram</label>
-                  <span class="setting-desc">Присылает сообщение, когда очередь рендера завершится</span>
-                </div>
-                <label class="switch">
-                  <input id="toggle-tg-enabled" type="checkbox" />
-                  <span class="slider"></span>
-                </label>
-              </div>
-
-              <div class="setting-col">
-                <label for="input-tg-token">Bot Token (из @BotFather)</label>
-                <input id="input-tg-token" class="text-input" type="password" placeholder="123456789:AAH..." autocomplete="off" />
-              </div>
-
-              <div class="setting-col">
-                <label for="input-tg-chat-id">Chat ID</label>
-                <div class="path-picker">
-                  <input id="input-tg-chat-id" class="text-input" type="text" placeholder="Например: 123456789" />
-                  <button id="btn-tg-detect" class="btn btn-secondary">Определить Chat ID</button>
-                  <button id="btn-tg-test" class="btn btn-primary">Отправить тест</button>
-                </div>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <label for="toggle-tg-each-scene">Уведомлять после каждой сцены</label>
-                  <span class="setting-desc">Если выключено, придёт только итоговый отчёт</span>
-                </div>
-                <label class="switch">
-                  <input id="toggle-tg-each-scene" type="checkbox" />
-                  <span class="slider"></span>
-                </label>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <label for="toggle-tg-on-error">Уведомлять при ошибке</label>
-                </div>
-                <label class="switch">
-                  <input id="toggle-tg-on-error" type="checkbox" />
-                  <span class="slider"></span>
-                </label>
-              </div>
-            </div>
-
-            <div class="setting-block">
-              <h3>Как подключить за 1 минуту</h3>
-              <ol class="tg-steps">
-                <li>Открой <code>@BotFather</code> в Telegram, отправь <code>/newbot</code> и скопируй выданный токен.</li>
-                <li>Вставь токен в поле выше, перейди в созданного бота и нажми <code>Start</code> (или отправь любое сообщение).</li>
-                <li>Нажми <strong>«Определить Chat ID»</strong>, затем <strong>«Отправить тест»</strong>.</li>
-              </ol>
-            </div>
-          </div>
-
-          <!-- Tab: Engine & Audio (Voice Transcriber) -->
+          <!-- Tab: Engine & Audio -->
           <div class="settings-pane" data-pane="engine">
             <div class="setting-block">
               <h3>Модель Whisper</h3>
@@ -844,7 +489,7 @@
               <div class="setting-row">
                 <div class="setting-label-col">
                   <label for="select-beam-size">Точность распознавания</label>
-                  <span class="setting-desc">Выше значение: точнее распознавание сложных слов и речи</span>
+                  <span class="setting-desc">Выше значение — точнее распознавание сложных слов и речи</span>
                 </div>
                 <select id="select-beam-size" class="select-input">
                   <option value="2">Быстрая (beam 2)</option>
@@ -974,85 +619,6 @@
             </div>
           </div>
 
-          <!-- Tab: Word Replacements -->
-          <div class="settings-pane" data-pane="replacements">
-            <div class="setting-block">
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <label for="toggle-replacements">Автозамена слов</label>
-                  <span class="setting-desc">Применяется автоматически после расшифровки</span>
-                </div>
-                <label class="switch">
-                  <input id="toggle-replacements" type="checkbox" />
-                  <span class="slider"></span>
-                </label>
-              </div>
-
-              <div class="replacement-form">
-                <input id="input-repl-find" class="text-input" type="text" placeholder="Исходное слово" />
-                <input id="input-repl-to" class="text-input" type="text" placeholder="Замена" />
-                <button id="btn-add-replacement" class="btn btn-primary btn-sm">Добавить</button>
-              </div>
-
-              <div id="replacements-list" class="custom-fonts-list"></div>
-
-              <div class="setting-row" style="margin-top: 6px;">
-                <span class="setting-desc">Применить правила к текущему тексту</span>
-                <button id="btn-apply-replacements-now" class="btn btn-secondary btn-sm">Применить</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Tab: Storage -->
-          <div class="settings-pane" data-pane="storage">
-            <div class="setting-block">
-              <h3>Папка для расшифровок</h3>
-              <div class="path-picker">
-                <input id="input-save-dir" class="text-input" type="text" readonly />
-                <button id="btn-pick-save-dir" class="btn btn-secondary">Выбрать</button>
-                <button id="btn-reset-save-dir" class="btn btn-ghost" title="Использовать папку transcripts внутри проекта">По умолчанию</button>
-                <button id="btn-open-save-dir" class="btn btn-ghost">Открыть</button>
-              </div>
-            </div>
-
-            <div class="setting-block">
-              <h3>Автосохранение и формат</h3>
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <label for="toggle-auto-save">Автоматически создавать файл</label>
-                  <span class="setting-desc">Если выключено, текст остаётся в окне и истории приложения</span>
-                </div>
-                <label class="switch">
-                  <input id="toggle-auto-save" type="checkbox" />
-                  <span class="slider"></span>
-                </label>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <label for="toggle-save-timestamps">Сохранять таймкоды фраз</label>
-                  <span class="setting-desc">Добавляет [00:00 - 00:05] перед каждой фразой в файлах TXT и при автосохранении</span>
-                </div>
-                <label class="switch">
-                  <input id="toggle-save-timestamps" type="checkbox" />
-                  <span class="slider"></span>
-                </label>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label-col">
-                  <label for="select-auto-format">Формат файла</label>
-                  <span class="setting-desc">TXT (чистый текст), Markdown или SRT с таймкодами</span>
-                </div>
-                <select id="select-auto-format" class="select-input">
-                  <option value="txt">TXT (.txt)</option>
-                  <option value="md">Markdown (.md)</option>
-                  <option value="srt">Субтитры (.srt)</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
           <!-- Tab: Statistics -->
           <div class="settings-pane" data-pane="stats">
             <div class="setting-block">
@@ -1069,7 +635,5 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="app.js"></script>
-  <script src="render.js"></script>
-  <script src="transcriber.js"></script>
 </body>
 </html>

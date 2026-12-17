@@ -14,15 +14,13 @@ __pycache__/
 *$py.class
 *.egg-info/
 
-# Runtime app data, personal settings, projects, recordings, renders & transcripts
+# Runtime app data, recordings & user transcripts
 data/
-renders/
 transcripts/
 fonts/
 
 # Logs, OS & IDE files
 *.log
-*.tmp
 .DS_Store
 Thumbs.db
 desktop.ini

@@ -13,8 +13,8 @@ static class Program
         if (!File.Exists(pythonw))
         {
             MessageBox.Show(
-                "Не найдено окружение .venv. Запусти uv sync в папке проекта.",
-                "MultiTool",
+                "Не найдено окружение .venv. Запусти install.bat для установки.",
+                "Voice Transcriber",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning
             );

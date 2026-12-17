@@ -13,16 +13,15 @@ register_cuda_dlls()
 import webview
 from webview.dom import DOMEventHandler
 
-from app.api import MEDIA_EXTENSIONS, MultiToolAPI
+from app.api import TranscriberAPI
 from app.config import ensure_directories
 
 APP_DIR = Path(__file__).resolve().parent
 BASE_DIR = APP_DIR.parent
 WEB_DIR = APP_DIR / "web"
 ICON_PATH = APP_DIR / "assets" / "icon.ico"
-EXE_PATH = BASE_DIR / "MultiTool.exe"
-APP_TITLE = "MultiTool"
-APP_USER_MODEL_ID = "MaxP.MultiTool.App.1"
+EXE_PATH = BASE_DIR / "VoiceTranscriber.exe"
+APP_USER_MODEL_ID = "MaxP.VoiceTranscriber.App.1"
 
 
 def _set_windows_app_id() -> None:
@@ -35,7 +34,7 @@ def _set_windows_app_id() -> None:
 
 
 def _configure_taskbar_relaunch(hwnd: int) -> None:
-    """Tell Windows Taskbar to pin MultiTool.exe + custom icon instead of pythonw.exe."""
+    """Tell Windows Taskbar to pin VoiceTranscriber.exe + custom icon instead of pythonw.exe."""
     if os.name != "nt" or not hwnd or not EXE_PATH.exists():
         return
     try:
@@ -55,7 +54,8 @@ def _configure_taskbar_relaunch(hwnd: int) -> None:
                 import uuid
 
                 u = uuid.UUID(s)
-                return cls.from_buffer_copy(u.bytes_le)
+                b = u.bytes_le
+                return cls.from_buffer_copy(b)
 
         class PROPERTYKEY(Structure):
             _fields_ = [("fmtid", GUID), ("pid", DWORD)]
@@ -73,6 +73,7 @@ def _configure_taskbar_relaunch(hwnd: int) -> None:
         IID_IPropertyStore = GUID.from_str("{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}")
         FMTID_AppUserModel = GUID.from_str("{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}")
 
+        # Property IDs in System.AppUserModel.*
         PKEY_ID = PROPERTYKEY(FMTID_AppUserModel, 5)
         PKEY_RELAUNCH_CMD = PROPERTYKEY(FMTID_AppUserModel, 2)
         PKEY_RELAUNCH_ICON = PROPERTYKEY(FMTID_AppUserModel, 3)
@@ -87,6 +88,7 @@ def _configure_taskbar_relaunch(hwnd: int) -> None:
         if hr != 0 or not store_ptr.value:
             return
 
+        # IPropertyStore vtable: 0=QI, 1=AddRef, 2=Release, 6=SetValue, 7=Commit
         vtable = cast(store_ptr, POINTER(POINTER(c_void_p))).contents
         SetValue = ctypes.WINFUNCTYPE(LONG, c_void_p, POINTER(PROPERTYKEY), POINTER(PROPVARIANT))(vtable[6])
         Commit = ctypes.WINFUNCTYPE(LONG, c_void_p)(vtable[7])
@@ -100,7 +102,7 @@ def _configure_taskbar_relaunch(hwnd: int) -> None:
 
         _set_str(PKEY_ID, APP_USER_MODEL_ID)
         _set_str(PKEY_RELAUNCH_CMD, f'"{EXE_PATH}"')
-        _set_str(PKEY_RELAUNCH_NAME, APP_TITLE)
+        _set_str(PKEY_RELAUNCH_NAME, "Voice Transcriber")
         if ICON_PATH.exists():
             _set_str(PKEY_RELAUNCH_ICON, f"{ICON_PATH},0")
 
@@ -165,13 +167,13 @@ def apply_window_icon(window: webview.Window, title: str) -> None:
                 user32.SendMessageW(hwnd, WM_SETICON, 1, hicon_big)
             if hicon_small:
                 user32.SendMessageW(hwnd, WM_SETICON, 0, hicon_small)
-            if title == APP_TITLE:
+            if title == "Voice Transcriber":
                 _configure_taskbar_relaunch(hwnd)
     except Exception:
         pass
 
 
-def _bind_drag_and_drop(window: webview.Window, api: MultiToolAPI) -> None:
+def _bind_drag_and_drop(window: webview.Window, api: TranscriberAPI) -> None:
     def on_dragover(e: dict) -> None:
         pass
 
@@ -179,27 +181,11 @@ def _bind_drag_and_drop(window: webview.Window, api: MultiToolAPI) -> None:
         files = (e.get("dataTransfer") or {}).get("files") or []
         for f in files:
             full_path = f.get("pywebviewFullPath")
-            if not full_path:
-                continue
-            ext = Path(full_path).suffix.lower()
-            if ext == ".blend":
-                api._emit("switch_tool", {"tool": "render"})
-                res = api.load_blend_project(full_path)
-                if not res.get("ok") and res.get("error"):
-                    api._emit("project_load_error", {"error": res["error"]})
-            elif ext in MEDIA_EXTENSIONS:
-                api._emit("switch_tool", {"tool": "transcriber"})
+            if full_path:
                 res = api.transcribe_file_path(full_path)
                 if not res.get("ok") and res.get("error"):
                     api._emit("transcribe_error", {"error": res["error"]})
-            else:
-                api._emit(
-                    "drop_error",
-                    {
-                        "error": f"Неподдерживаемый формат ({ext or 'без расширения'}). Поддерживаются .blend и аудио/видео файлы."
-                    },
-                )
-            break
+                break
 
     try:
         window.dom.document.events.dragover += DOMEventHandler(
@@ -215,12 +201,12 @@ def _bind_drag_and_drop(window: webview.Window, api: MultiToolAPI) -> None:
 def main() -> None:
     _set_windows_app_id()
     ensure_directories()
-    api = MultiToolAPI()
+    api = TranscriberAPI()
     index_url = (WEB_DIR / "index.html").resolve().as_uri()
     api.set_web_url(index_url)
 
     window = webview.create_window(
-        title=APP_TITLE,
+        title="Voice Transcriber",
         url=index_url,
         js_api=api,
         width=1240,
@@ -232,10 +218,10 @@ def main() -> None:
     api.bind_window(window)
 
     def on_shown() -> None:
-        apply_window_icon(window, APP_TITLE)
+        apply_window_icon(window, "Voice Transcriber")
 
     def on_loaded() -> None:
-        apply_window_icon(window, APP_TITLE)
+        apply_window_icon(window, "Voice Transcriber")
         _bind_drag_and_drop(window, api)
 
     def on_closed() -> None:
@@ -245,7 +231,7 @@ def main() -> None:
     window.events.loaded += on_loaded
     window.events.closed += on_closed
 
-    debug_mode = os.environ.get("MULTITOOL_DEBUG", "0") == "1"
+    debug_mode = os.environ.get("TRANSCRIBER_DEBUG", "0") == "1"
     start_kwargs: dict = {"debug": debug_mode}
     if ICON_PATH.exists():
         start_kwargs["icon"] = str(ICON_PATH)
@@ -267,8 +253,8 @@ if __name__ == "__main__":
             try:
                 ctypes.windll.user32.MessageBoxW(
                     None,
-                    f"Ошибка запуска MultiTool:\n{exc}\n\nПодробности в data\\crash.log",
-                    APP_TITLE,
+                    f"Ошибка запуска Voice Transcriber:\n{exc}\n\nПодробности в data\\crash.log",
+                    "Voice Transcriber",
                     0x10,
                 )
             except Exception:
