@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
 import wave
 from pathlib import Path
 from typing import Any, Callable
@@ -39,33 +40,111 @@ def decode_audio_16k(audio_path: str | Path) -> np.ndarray:
     )
     chunks: list[np.ndarray] = []
 
+    def _push_resampled(resampled: Any) -> None:
+        if not resampled:
+            return
+        if not isinstance(resampled, list):
+            resampled = [resampled]
+        for rf in resampled:
+            arr = rf.to_ndarray()
+            if arr.size:
+                chunks.append(arr.reshape(-1))
+
     with av.open(str(path)) as container:
         audio_streams = [s for s in container.streams if s.type == "audio"]
         if not audio_streams:
             raise RuntimeError("В файле не найдена аудиодорожка")
         stream = audio_streams[0]
-        for frame in container.decode(stream):
-            resampled = resampler.resample(frame)
-            if not isinstance(resampled, list):
-                resampled = [resampled]
-            for rf in resampled:
-                arr = rf.to_ndarray()
-                chunks.append(arr.reshape(-1))
+        demux_iter = iter(container.demux(stream))
+        last_err: Exception | None = None
+        while True:
+            try:
+                packet = next(demux_iter)
+            except StopIteration:
+                break
+            except (av.error.EOFError, av.error.InvalidDataError, av.FFmpegError) as exc:
+                last_err = exc
+                if chunks:
+                    # Keep already decoded audio if file tail is truncated/corrupt
+                    break
+                continue
+            try:
+                frames = packet.decode()
+            except (av.error.EOFError, av.error.InvalidDataError, av.FFmpegError) as exc:
+                # Skip corrupt/config packets (e.g. ADTS AudioSpecificConfig header packet in Telegram .aac)
+                last_err = exc
+                continue
+            for frame in frames:
+                _push_resampled(resampler.resample(frame))
 
         # Flush resampler
-        flushed = resampler.resample(None)
-        if flushed:
-            if not isinstance(flushed, list):
-                flushed = [flushed]
-            for rf in flushed:
-                arr = rf.to_ndarray()
-                chunks.append(arr.reshape(-1))
+        try:
+            _push_resampled(resampler.resample(None))
+        except Exception:
+            pass
 
     if not chunks:
+        if last_err is not None:
+            raise RuntimeError(f"Не удалось декодировать аудио: {last_err}") from last_err
         return np.zeros(0, dtype=np.float32)
 
     pcm16 = np.concatenate(chunks)
     return pcm16.astype(np.float32) / 32768.0
+
+
+def _highpass_fft_chunked(sig: np.ndarray, sample_rate: int = 16000) -> np.ndarray:
+    """Zero-phase FFT high-pass (55..80 Hz taper) in power-of-2 overlap-save blocks.
+
+    Uses constant O(block_size) memory and O(N log B) time even on multi-hour files.
+    """
+    n = sig.size
+    if n < 512:
+        return sig
+
+    # For short clips (< ~4 s), a single power-of-2 padded FFT is exact and instant
+    if n <= 65536:
+        n_fft = 1 << (n - 1).bit_length()
+        spec = np.fft.rfft(sig, n=n_fft)
+        freqs = np.fft.rfftfreq(n_fft, d=1.0 / sample_rate)
+        gain = np.ones(freqs.size, dtype=np.float32)
+        gain[freqs <= 55.0] = 0.0
+        trans = (freqs > 55.0) & (freqs < 80.0)
+        if np.any(trans):
+            t = (freqs[trans] - 55.0) / 25.0
+            gain[trans] = 0.5 - 0.5 * np.cos(np.pi * t)
+        spec *= gain
+        return np.fft.irfft(spec, n=n_fft)[:n].astype(np.float32, copy=False)
+
+    block = 65536  # ~4.1 s, power of 2
+    pad = 2048  # 128 ms overlap margin on each side -> eliminates edge ringing
+    step = block - 2 * pad
+
+    freqs = np.fft.rfftfreq(block, d=1.0 / sample_rate)
+    gain = np.ones(freqs.size, dtype=np.float32)
+    gain[freqs <= 55.0] = 0.0
+    trans = (freqs > 55.0) & (freqs < 80.0)
+    if np.any(trans):
+        t = (freqs[trans] - 55.0) / 25.0
+        gain[trans] = 0.5 - 0.5 * np.cos(np.pi * t)
+
+    out = np.empty(n, dtype=np.float32)
+    pos = 0
+    while pos < n:
+        end = min(n, pos + step)
+        seg_len = end - pos
+        src_start = pos - pad
+        src_end = pos + step + pad
+        buf = np.zeros(block, dtype=np.float32)
+        copy_from = max(0, src_start)
+        copy_to = min(n, src_end)
+        dst_off = copy_from - src_start
+        buf[dst_off : dst_off + (copy_to - copy_from)] = sig[copy_from:copy_to]
+        spec = np.fft.rfft(buf)
+        spec *= gain
+        filtered = np.fft.irfft(spec, n=block)
+        out[pos:end] = filtered[pad : pad + seg_len]
+        pos = end
+    return out
 
 
 def preprocess_audio_for_asr(audio_16k: np.ndarray, sample_rate: int = 16000) -> np.ndarray:
@@ -77,19 +156,8 @@ def preprocess_audio_for_asr(audio_16k: np.ndarray, sample_rate: int = 16000) ->
     # 1. Remove DC offset
     sig -= float(sig.mean())
 
-    # 2. Zero-phase FFT high-pass filter (smooth taper 55..80 Hz) to cut hum & desk rumble
-    n = sig.size
-    if n >= 512:
-        spec = np.fft.rfft(sig)
-        freqs = np.fft.rfftfreq(n, d=1.0 / sample_rate)
-        gain = np.ones(freqs.size, dtype=np.float32)
-        gain[freqs <= 55.0] = 0.0
-        trans = (freqs > 55.0) & (freqs < 80.0)
-        if np.any(trans):
-            t = (freqs[trans] - 55.0) / 25.0
-            gain[trans] = 0.5 - 0.5 * np.cos(np.pi * t)
-        spec *= gain
-        sig = np.fft.irfft(spec, n=n).astype(np.float32, copy=False)
+    # 2. Zero-phase chunked FFT high-pass filter (smooth taper 55..80 Hz) to cut hum & desk rumble
+    sig = _highpass_fft_chunked(sig, sample_rate=sample_rate)
 
     # 3. Adaptive speech loudness normalization (boost quiet microphones without amplifying silence)
     win = 320  # 20 ms
@@ -348,6 +416,7 @@ class WhisperEngine:
 
             segs: list[dict[str, Any]] = []
             parts: list[str] = []
+            last_progress_emit = 0.0
 
             for seg in segments_iter:
                 if self._cancel_event.is_set():
@@ -371,12 +440,15 @@ class WhisperEngine:
                     )
                     parts.append(seg_text)
                 if on_progress:
-                    pct = (
-                        min(0.95 if need_word_ts else 0.99, float(seg.end) / total_dur)
-                        if total_dur > 0
-                        else 0.5
-                    )
-                    on_progress(pct, " ".join(parts))
+                    now = time.monotonic()
+                    if (now - last_progress_emit) >= 0.15:
+                        last_progress_emit = now
+                        pct = (
+                            min(0.95 if need_word_ts else 0.99, float(seg.end) / total_dur)
+                            if total_dur > 0
+                            else 0.5
+                        )
+                        on_progress(pct, " ".join(parts))
 
             return segs, parts, total_dur, det_lang, l_prob
 
@@ -407,6 +479,7 @@ class WhisperEngine:
                 num_speakers=int(diarization_speakers or 0),
                 sensitivity=int(diarization_sensitivity),
                 on_status=on_status,
+                cancel_event=self._cancel_event,
             )
             full_text = format_transcript_with_speakers(segments, speakers)
         else:

@@ -266,31 +266,46 @@ def _agglomerative_cosine_cluster(
     if target_k == 1:
         return [0] * n
 
-    sim_matrix = embeddings @ embeddings.T
-    clusters: list[list[int]] = [[i] for i in range(n)]
+    # Vectorized O(n^2) UPGMA (average-linkage) via Lance-Williams update
+    sim = (embeddings @ embeddings.T).astype(np.float32, copy=True)
+    np.fill_diagonal(sim, -2.0)
+    active = np.ones(n, dtype=bool)
+    sizes = np.ones(n, dtype=np.float32)
+    members_map: list[list[int]] = [[i] for i in range(n)]
+    n_active = n
 
-    while len(clusters) > 1:
-        if target_k > 0 and len(clusters) <= target_k:
+    while n_active > 1:
+        if target_k > 0 and n_active <= target_k:
             break
 
-        best_sim = -2.0
-        best_pair = (0, 1)
-        m = len(clusters)
-        for a in range(m):
-            ca = clusters[a]
-            for b in range(a + 1, m):
-                cb = clusters[b]
-                avg_sim = float(sim_matrix[np.ix_(ca, cb)].mean())
-                if avg_sim > best_sim:
-                    best_sim = avg_sim
-                    best_pair = (a, b)
-
-        if target_k == 0 and best_sim < sim_threshold and len(clusters) <= max_speakers:
+        flat_idx = int(np.argmax(sim))
+        a, b = divmod(flat_idx, n)
+        best_sim = float(sim[a, b])
+        if a == b or best_sim <= -1.5:
             break
 
-        a, b = best_pair
-        clusters[a].extend(clusters[b])
-        clusters.pop(b)
+        if target_k == 0 and best_sim < sim_threshold and n_active <= max_speakers:
+            break
+
+        if a > b:
+            a, b = b, a
+
+        na = float(sizes[a])
+        nb = float(sizes[b])
+        new_row = (na * sim[a] + nb * sim[b]) / (na + nb)
+        active[b] = False
+        new_row[~active] = -2.0
+        new_row[a] = -2.0
+        sim[a, :] = new_row
+        sim[:, a] = new_row
+        sim[b, :] = -2.0
+        sim[:, b] = -2.0
+        sizes[a] = na + nb
+        members_map[a].extend(members_map[b])
+        members_map[b] = []
+        n_active -= 1
+
+    clusters: list[list[int]] = [m for i, m in enumerate(members_map) if active[i]]
 
     # In auto mode, merge clusters whose duration-weighted centroids represent the same speaker
     if target_k == 0 and len(clusters) > 1:
@@ -428,6 +443,7 @@ class SpeakerDiarizer:
         num_speakers: int = 0,
         sensitivity: int = 50,
         on_status: Callable[[str], None] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, str]]:
         """Assign speaker IDs ('speaker_1', 'speaker_2', ...) to segments.
 
@@ -458,7 +474,11 @@ class SpeakerDiarizer:
         medium_indices: list[int] = []
         short_indices: list[int] = []
 
+        total_segs = len(segments)
+        last_pct = -1
         for idx, seg in enumerate(segments):
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("Расшифровка отменена")
             s0 = max(0, int(round(float(seg.get("start", 0.0)) * SAMPLE_RATE)))
             s1 = min(total_samples, int(round(float(seg.get("end", 0.0)) * SAMPLE_RATE)))
             if s1 <= s0:
@@ -476,6 +496,11 @@ class SpeakerDiarizer:
                 medium_indices.append(idx)
             else:
                 short_indices.append(idx)
+            if on_status and total_segs >= 20:
+                pct = int((idx + 1) * 100 / total_segs)
+                if pct >= last_pct + 5:
+                    last_pct = pct
+                    on_status(f"Определение собеседников... {pct}%")
 
         # Prefer >= 1.2s anchors to avoid noisy short-clip false splits
         if len(long_indices) >= 2:
