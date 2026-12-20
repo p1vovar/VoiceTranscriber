@@ -10,9 +10,10 @@ import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import webview
+from webview.dom import DOMEventHandler
 
 from .audio_recorder import AudioRecorder
 from .config import (
@@ -103,11 +104,17 @@ class HotkeyManager:
 
 
 class TranscriberAPI:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        web_url: str = "",
+        on_window_shown: Callable[[webview.Window, str], None] | None = None,
+    ) -> None:
         ensure_directories()
         self._window: webview.Window | None = None
         self._settings_window: webview.Window | None = None
-        self._web_url: str = ""
+        self._web_url: str = web_url
+        self._on_window_shown = on_window_shown
         self._settings: dict[str, Any] = load_settings()
         self._history: list[dict[str, Any]] = load_history()
         self._recorder = AudioRecorder()
@@ -123,14 +130,76 @@ class TranscriberAPI:
             str(self._settings.get("hotkey_combo", "ctrl+alt+r")),
         )
 
-    def bind_window(self, window: webview.Window) -> None:
+    def _notify_window_shown(self, window: webview.Window, title: str) -> None:
+        if self._on_window_shown is None:
+            return
+        try:
+            self._on_window_shown(window, title)
+        except Exception:
+            pass
+
+    def _bind_drag_and_drop(self, window: webview.Window) -> None:
+        def on_dragover(e: dict) -> None:
+            pass
+
+        def on_drop(e: dict) -> None:
+            files = (e.get("dataTransfer") or {}).get("files") or []
+            for f in files:
+                full_path = f.get("pywebviewFullPath")
+                if full_path:
+                    res = self.transcribe_file_path(full_path)
+                    if not res.get("ok") and res.get("error"):
+                        self._emit("transcribe_error", {"error": res["error"]})
+                    break
+
+        try:
+            window.dom.document.events.dragover += DOMEventHandler(
+                on_dragover, prevent_default=True, stop_propagation=False
+            )
+            window.dom.document.events.drop += DOMEventHandler(
+                on_drop, prevent_default=True, stop_propagation=False
+            )
+        except Exception:
+            pass
+
+    def create_main_window(
+        self,
+        *,
+        title: str = "Voice Transcriber",
+        width: int = 1240,
+        height: int = 820,
+        min_size: tuple[int, int] = (920, 620),
+        hidden: bool = False,
+    ) -> webview.Window:
+        if self._window is not None:
+            return self._window
+        window = webview.create_window(
+            title=title,
+            url=self._web_url,
+            js_api=self,
+            width=width,
+            height=height,
+            min_size=min_size,
+            background_color="#080c14",
+            text_select=True,
+            hidden=hidden,
+        )
         self._window = window
 
-    def set_web_url(self, url: str) -> None:
-        self._web_url = url
+        def on_shown() -> None:
+            self._notify_window_shown(window, title)
 
-    def get_current_settings(self) -> dict[str, Any]:
-        return dict(self._settings)
+        def on_loaded() -> None:
+            self._notify_window_shown(window, title)
+            self._bind_drag_and_drop(window)
+
+        def on_closed() -> None:
+            self.shutdown()
+
+        window.events.shown += on_shown
+        window.events.loaded += on_loaded
+        window.events.closed += on_closed
+        return window
 
     def open_settings_window(self) -> dict[str, Any]:
         """Open Settings as a real detached native Windows window."""
@@ -160,12 +229,7 @@ class TranscriberAPI:
         self._settings_window = win
 
         def on_shown() -> None:
-            try:
-                from app.main import apply_window_icon
-
-                apply_window_icon(win, settings_title)
-            except Exception:
-                pass
+            self._notify_window_shown(win, settings_title)
 
         def on_closed() -> None:
             self._settings_window = None

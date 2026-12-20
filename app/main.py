@@ -11,7 +11,6 @@ from app.transcriber import register_cuda_dlls
 register_cuda_dlls()
 
 import webview
-from webview.dom import DOMEventHandler
 
 from app.api import TranscriberAPI
 from app.config import ensure_directories
@@ -173,63 +172,12 @@ def apply_window_icon(window: webview.Window, title: str) -> None:
         pass
 
 
-def _bind_drag_and_drop(window: webview.Window, api: TranscriberAPI) -> None:
-    def on_dragover(e: dict) -> None:
-        pass
-
-    def on_drop(e: dict) -> None:
-        files = (e.get("dataTransfer") or {}).get("files") or []
-        for f in files:
-            full_path = f.get("pywebviewFullPath")
-            if full_path:
-                res = api.transcribe_file_path(full_path)
-                if not res.get("ok") and res.get("error"):
-                    api._emit("transcribe_error", {"error": res["error"]})
-                break
-
-    try:
-        window.dom.document.events.dragover += DOMEventHandler(
-            on_dragover, prevent_default=True, stop_propagation=False
-        )
-        window.dom.document.events.drop += DOMEventHandler(
-            on_drop, prevent_default=True, stop_propagation=False
-        )
-    except Exception:
-        pass
-
-
 def main() -> None:
     _set_windows_app_id()
     ensure_directories()
-    api = TranscriberAPI()
     index_url = (WEB_DIR / "index.html").resolve().as_uri()
-    api.set_web_url(index_url)
-
-    window = webview.create_window(
-        title="Voice Transcriber",
-        url=index_url,
-        js_api=api,
-        width=1240,
-        height=820,
-        min_size=(920, 620),
-        background_color="#080c14",
-        text_select=True,
-    )
-    api.bind_window(window)
-
-    def on_shown() -> None:
-        apply_window_icon(window, "Voice Transcriber")
-
-    def on_loaded() -> None:
-        apply_window_icon(window, "Voice Transcriber")
-        _bind_drag_and_drop(window, api)
-
-    def on_closed() -> None:
-        api.shutdown()
-
-    window.events.shown += on_shown
-    window.events.loaded += on_loaded
-    window.events.closed += on_closed
+    api = TranscriberAPI(web_url=index_url, on_window_shown=apply_window_icon)
+    api.create_main_window()
 
     debug_mode = os.environ.get("TRANSCRIBER_DEBUG", "0") == "1"
     start_kwargs: dict = {"debug": debug_mode}
